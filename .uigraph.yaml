@@ -37,7 +37,7 @@ dependencies:
     direction: downstream
     criticality: soft
     type: http
-    description: Adds scenes, toggles monitoring, reads movie list and download queue.
+    description: Adds scenes, toggles monitoring, stores skips (scout-skip tag), reads movie list and download queue.
   - name: oidc-provider
     service: OIDC Provider
     direction: downstream

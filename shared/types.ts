@@ -77,6 +77,7 @@ export type SceneStatus =
   | { kind: "not-added"; whisparrConfigured: true }
   | { kind: "not-added"; whisparrConfigured: false }
   | { kind: "previously-added"; movieId: number }
+  | { kind: "skipped"; movieId: number }
   | { kind: "monitored"; movieId: number }
   | { kind: "downloading"; movieId: number; queue: { size?: number; sizeleft?: number; status?: string } };
 

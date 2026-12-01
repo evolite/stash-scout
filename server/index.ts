@@ -21,6 +21,7 @@ import { authRouter } from "./routes/auth.js";
 import { requireAuth } from "./auth.js";
 import { startAutoAdd } from "./autoAdd.js";
 import { healthRouter } from "./health.js";
+import { migrateLegacySkips } from "./skips.js";
 
 const cfg = await loadInitialConfig();
 
@@ -44,7 +45,7 @@ app.use("/api", sceneStatusRouter(cfg, localStash, whisparr));
 app.use("/api", whisparrRouter(cfg, whisparr));
 app.use("/api", filtersRouter());
 app.use("/api", performerSearchesRouter());
-app.use("/api", ignoredScenesRouter());
+app.use("/api", ignoredScenesRouter(cfg, whisparr));
 app.use("/api", globalExcludeTagsRouter());
 app.use("/api", settingsRouter(cfg, localStash, whisparr));
 app.use("/api", statsRouter(cfg, whisparr));
@@ -74,6 +75,7 @@ const server = app.listen(cfg.port, "0.0.0.0", () => {
   if (cfg.authMode === "off") console.warn("Authentication is off: anyone who can reach this port has full access. Enable it in Settings > Authentication.");
 });
 startAutoAdd(cfg, { stashdb, localStash, whisparr });
+void migrateLegacySkips(db, cfg, whisparr).catch((err) => console.warn("skip migration failed:", (err as Error).message));
 
 function shutdown(signal: string): void {
   console.log(`${signal} received, shutting down`);

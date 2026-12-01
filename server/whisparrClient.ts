@@ -8,7 +8,11 @@ export interface WhisparrScene {
   hasFile: boolean;
   title?: string;
   added?: string;
+  tags?: number[];
 }
+
+export const SKIP_TAG_LABEL = "scout-skip";
+const TAG_CACHE_TTL_MS = 60_000;
 
 export interface WhisparrQueueItem {
   id: number;
@@ -29,6 +33,7 @@ export class WhisparrClient {
   private queueCache?: { fetchedAt: number; promise: Promise<WhisparrQueueItem[]> };
   private movieIndex?: { list: WhisparrScene[]; byKey: Map<string, WhisparrScene>; byId: Map<number, WhisparrScene> };
   private queueIndex?: { list: WhisparrQueueItem[]; byMovieId: Map<number, WhisparrQueueItem> };
+  private skipTagCache?: { at: number; promise: Promise<number | null> };
 
   constructor(private readonly cfg: AppConfig) {}
 
@@ -129,31 +134,126 @@ export class WhisparrClient {
   async setMonitored(movieId: number, monitored: boolean): Promise<WhisparrScene> {
     const movie = (await this.getMovieIndex()).byId.get(movieId);
     if (!movie) throw new Error(`Whisparr movie ${movieId} not found`);
-    const updated = await this.request<WhisparrScene>(`/movie/${movieId}`, {
-      method: "PUT",
-      body: JSON.stringify({ ...movie, monitored }),
-    });
-    await this.patchMovie(updated);
-    return updated;
+    return this.updateMovie({ ...movie, monitored });
   }
 
-  async addScene(stashId: string): Promise<WhisparrScene> {
+  private requireFullConfig(): { qualityProfileId: number; rootFolderPath: string } {
     if (!this.cfg.whisparrRootFolderPath || typeof this.cfg.whisparrQualityProfileId !== "number") {
       throw new Error("Whisparr is not fully configured (missing root folder or quality profile).");
     }
+    return { qualityProfileId: this.cfg.whisparrQualityProfileId, rootFolderPath: this.cfg.whisparrRootFolderPath };
+  }
+
+  private async createMovie(stashId: string, opts: { monitored: boolean; search: boolean; tags: number[] }): Promise<WhisparrScene> {
     const body = {
       foreignId: stashId,
       stashId,
-      monitored: true,
-      qualityProfileId: this.cfg.whisparrQualityProfileId,
-      rootFolderPath: this.cfg.whisparrRootFolderPath,
-      tags: [],
+      monitored: opts.monitored,
+      ...this.requireFullConfig(),
+      tags: opts.tags,
       title: "added via Stash Scout",
-      addOptions: { monitor: "none", searchForMovie: true },
+      addOptions: { monitor: "none", searchForMovie: opts.search },
     };
     const result = await this.request<WhisparrScene>("/movie", { method: "POST", body: JSON.stringify(body) });
     await this.patchMovie(result);
     return result;
+  }
+
+  private async updateMovie(movie: WhisparrScene): Promise<WhisparrScene> {
+    const updated = await this.request<WhisparrScene>(`/movie/${movie.id}`, { method: "PUT", body: JSON.stringify(movie) });
+    await this.patchMovie(updated);
+    return updated;
+  }
+
+  /** Adds and monitors a scene. A skipped scene already in Whisparr is un-skipped and searched instead. */
+  async addScene(stashId: string): Promise<WhisparrScene> {
+    const existing = await this.getSceneByStashId(stashId);
+    const skipTag = await this.findSkipTagId();
+    if (existing && skipTag !== null && existing.tags?.includes(skipTag)) {
+      const updated = await this.updateMovie({ ...existing, monitored: true, tags: existing.tags.filter((t) => t !== skipTag) });
+      await this.request("/command", { method: "POST", body: JSON.stringify({ name: "MoviesSearch", movieIds: [updated.id] }) });
+      return updated;
+    }
+    return this.createMovie(stashId, { monitored: true, search: true, tags: [] });
+  }
+
+  /** The id of the skip tag, or null if it doesn't exist yet. Never creates it. */
+  findSkipTagId(): Promise<number | null> {
+    const now = Date.now();
+    if (this.skipTagCache && now - this.skipTagCache.at < TAG_CACHE_TTL_MS) return this.skipTagCache.promise;
+    const promise = this.request<{ id: number; label: string }[]>("/tag")
+      .then((tags) => tags.find((t) => t.label === SKIP_TAG_LABEL)?.id ?? null)
+      .catch((err) => {
+        this.skipTagCache = undefined;
+        throw err;
+      });
+    this.skipTagCache = { at: now, promise };
+    return promise;
+  }
+
+  private async ensureSkipTagId(): Promise<number> {
+    const existing = await this.findSkipTagId();
+    if (existing !== null) return existing;
+    const created = await this.request<{ id: number }>("/tag", { method: "POST", body: JSON.stringify({ label: SKIP_TAG_LABEL }) });
+    this.skipTagCache = { at: Date.now(), promise: Promise.resolve(created.id) };
+    return created.id;
+  }
+
+  async isSkipped(movie: WhisparrScene): Promise<boolean> {
+    if (!movie.tags?.length) return false;
+    const tag = await this.findSkipTagId();
+    return tag !== null && movie.tags.includes(tag);
+  }
+
+  /**
+   * Records a skip in Whisparr: a new unmonitored, never-searched entry with the skip tag,
+   * or the tag added to an entry that already exists. `created` tells undo which one to reverse.
+   */
+  async skipScene(stashId: string): Promise<{ movieId: number; created: boolean }> {
+    const tag = await this.ensureSkipTagId();
+    const existing = await this.getSceneByStashId(stashId);
+    if (existing) {
+      const tags = existing.tags ?? [];
+      if (!tags.includes(tag) || existing.monitored) await this.updateMovie({ ...existing, monitored: false, tags: [...new Set([...tags, tag])] });
+      return { movieId: existing.id, created: false };
+    }
+    const movie = await this.createMovie(stashId, { monitored: false, search: false, tags: [tag] });
+    return { movieId: movie.id, created: true };
+  }
+
+  /** Reverses skipScene. Returns false if the entry is gone or no longer skipped. */
+  async unskipScene(movieId: number, created: boolean): Promise<boolean> {
+    const movie = (await this.getMovieIndex()).byId.get(movieId);
+    if (!movie || !(await this.isSkipped(movie))) return false;
+    if (created && !movie.hasFile) {
+      await this.request(`/movie/${movieId}?deleteFiles=false&addImportExclusion=false`, { method: "DELETE" });
+      await this.dropMovie(movieId);
+    } else {
+      const tag = await this.findSkipTagId();
+      await this.updateMovie({ ...movie, tags: (movie.tags ?? []).filter((t) => t !== tag) });
+    }
+    return true;
+  }
+
+  async listSkippedStashIds(): Promise<Set<string>> {
+    const tag = await this.findSkipTagId();
+    if (tag === null) return new Set();
+    const ids = new Set<string>();
+    for (const m of await this.getMovieList()) {
+      const id = m.stashId ?? m.foreignId;
+      if (id && m.tags?.includes(tag)) ids.add(id);
+    }
+    return ids;
+  }
+
+  private async dropMovie(movieId: number) {
+    const cache = this.movieListCache;
+    if (!cache) return;
+    const list = await cache.promise.catch(() => undefined);
+    if (!list || this.movieListCache !== cache) return;
+    const i = list.findIndex((m) => m.id === movieId);
+    if (i >= 0) list.splice(i, 1);
+    this.movieIndex = undefined;
   }
 
   async testConnection(): Promise<boolean> {

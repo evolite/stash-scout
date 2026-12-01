@@ -3,6 +3,7 @@ import type { AppConfig } from "../config.js";
 import { isWhisparrConfigured } from "../config.js";
 import type { WhisparrClient, WhisparrScene, WhisparrQueueItem } from "../whisparrClient.js";
 import { db } from "../db.js";
+import { getSkippedIds } from "../skips.js";
 import type { StatsSummary } from "../../shared/types.js";
 
 const TIMELINE_DAYS = 30;
@@ -70,9 +71,10 @@ export function statsRouter(cfg: AppConfig, whisparr: WhisparrClient) {
         downloadProgress = aggregateDownloadProgress(queue);
       }
 
-      const { ignoredCount, total, subscribed } = db
-        .prepare("SELECT (SELECT COUNT(*) FROM ignored_scenes) AS ignoredCount, COUNT(*) AS total, SUM(watched) AS subscribed FROM filters")
-        .get() as { ignoredCount: number; total: number; subscribed: number | null };
+      const { total, subscribed } = db
+        .prepare("SELECT COUNT(*) AS total, SUM(watched) AS subscribed FROM filters")
+        .get() as { total: number; subscribed: number | null };
+      const ignoredCount = (await getSkippedIds(db, cfg, whisparr)).size;
 
       const summary: StatsSummary = {
         ...counts,

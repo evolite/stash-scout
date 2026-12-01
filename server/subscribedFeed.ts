@@ -6,6 +6,7 @@ import type { Scene } from "../shared/types.js";
 import { db, filterRowToSavedFilter } from "./db.js";
 import { parseStashFilter } from "./filterUtils.js";
 import { fetchFilteredPage, type Orientation } from "./statusFilter.js";
+import { getSkippedIds } from "./skips.js";
 
 const SUBSCRIBED_WINDOW_DAYS: Record<string, number> = { week: 7, month: 30, year: 365 };
 
@@ -17,9 +18,6 @@ export function mergeExcludeIds(a: string[], b: string[]): string[] {
   return [...new Set([...a, ...b])];
 }
 
-export function getIgnoredIds(): Set<string> {
-  return new Set((db.prepare("SELECT id FROM ignored_scenes").all() as { id: string }[]).map((s) => s.id));
-}
 
 export async function getSubscribedFeed(
   deps: { stashdb: StashDBClient; cfg: AppConfig; localStash: LocalStashClient; whisparr: WhisparrClient },
@@ -66,7 +64,7 @@ export async function getSubscribedFeed(
     useFavorites,
     filters: subscribedFilters.map((f) => ({ id: f.id, filter: f.filter })),
   });
-  const ignoredIds = getIgnoredIds();
+  const ignoredIds = await getSkippedIds(db, cfg, whisparr);
 
   const reseed = (randomize && page === 1) || refresh;
   let pendingReset = reseed;

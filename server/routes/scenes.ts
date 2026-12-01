@@ -4,7 +4,9 @@ import { parseStashFilter, parsePerformerFilter } from "../filterUtils.js";
 import type { AppConfig } from "../config.js";
 import type { LocalStashClient } from "../localStashClient.js";
 import type { WhisparrClient } from "../whisparrClient.js";
-import { getGlobalExcludeIds, mergeExcludeIds, getSubscribedFeed, getIgnoredIds } from "../subscribedFeed.js";
+import { getGlobalExcludeIds, mergeExcludeIds, getSubscribedFeed } from "../subscribedFeed.js";
+import { getSkippedIds } from "../skips.js";
+import { db } from "../db.js";
 import { fetchFilteredPage, parseHide } from "../statusFilter.js";
 
 export function scenesRouter(stashdb: StashDBClient, cfg: AppConfig, localStash: LocalStashClient, whisparr: WhisparrClient) {
@@ -24,7 +26,7 @@ export function scenesRouter(stashdb: StashDBClient, cfg: AppConfig, localStash:
       const unadded = q.unadded === "1";
       const maxDuration = q.max_duration ? Number(q.max_duration) : undefined;
       const hide = parseHide(q.hide);
-      const ignoredIds = getIgnoredIds();
+      const ignoredIds = await getSkippedIds(db, cfg, whisparr);
       if (unadded || maxDuration || hide.length > 0 || ignoredIds.size > 0) {
         let bypass = refresh;
         const cacheKey = JSON.stringify({ route: "scenes", ...input, page: undefined, per_page: undefined, allExcludes, unadded, maxDuration, hide });
@@ -66,7 +68,7 @@ export function scenesRouter(stashdb: StashDBClient, cfg: AppConfig, localStash:
       const allExcludes = mergeExcludeIds(excludeTagIds, getGlobalExcludeIds());
       const unadded = q.unadded === "1";
       const hide = parseHide(q.hide);
-      const ignoredIds = getIgnoredIds();
+      const ignoredIds = await getSkippedIds(db, cfg, whisparr);
 
       let bypass = refresh;
       const cacheKey = JSON.stringify({ route: "random", ...input, page: undefined, per_page: undefined, allExcludes, unadded, hide });

@@ -1,23 +1,28 @@
 import { Router } from "express";
 import { db } from "../db.js";
+import type { AppConfig } from "../config.js";
+import type { WhisparrClient } from "../whisparrClient.js";
+import { skipScene, undoLatestSkip } from "../skips.js";
 
-export function ignoredScenesRouter() {
+export function ignoredScenesRouter(cfg: AppConfig, whisparr: WhisparrClient) {
   const router = Router();
 
-  router.post("/ignored-scenes", (req, res) => {
-    const id = String(req.body.id);
-    db.prepare("INSERT OR IGNORE INTO ignored_scenes (id, ignored_at) VALUES (?, ?)").run(id, new Date().toISOString());
-    res.status(204).end();
+  router.post("/ignored-scenes", async (req, res) => {
+    if (!cfg.whisparrBaseUrl || !cfg.whisparrApiKey) return void res.status(400).json({ error: "Skipping needs Whisparr — set it up in Settings." });
+    try {
+      await skipScene(db, whisparr, String(req.body.id));
+      res.status(204).end();
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
+    }
   });
 
-  router.delete("/ignored-scenes/latest", (_req, res) => {
-    const row = db.prepare("SELECT id FROM ignored_scenes ORDER BY ignored_at DESC LIMIT 1").get() as { id: string } | undefined;
-    if (!row) {
-      res.json({ id: null });
-      return;
+  router.delete("/ignored-scenes/latest", async (_req, res) => {
+    try {
+      res.json({ id: await undoLatestSkip(db, whisparr) });
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
     }
-    db.prepare("DELETE FROM ignored_scenes WHERE id = ?").run(row.id);
-    res.json({ id: row.id });
   });
 
   return router;

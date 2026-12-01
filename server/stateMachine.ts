@@ -32,6 +32,10 @@ export async function getSceneStatus(
     return { kind: "not-added", whisparrConfigured: true };
   }
 
+  if (await clients.whisparr!.isSkipped(movie)) {
+    return { kind: "skipped", movieId: movie.id };
+  }
+
   if (movie.hasFile) {
     return { kind: "monitored", movieId: movie.id };
   }

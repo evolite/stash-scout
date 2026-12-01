@@ -5,7 +5,7 @@ import type { Scene } from "../shared/types.js";
 import { getSceneStatus } from "./stateMachine.js";
 import { capMap } from "./cacheUtil.js";
 
-const ALREADY_ADDED_KINDS = new Set(["in-stash", "monitored", "previously-added", "downloading"]);
+const ALREADY_ADDED_KINDS = new Set(["in-stash", "monitored", "previously-added", "downloading", "skipped"]);
 const RAW_PAGE_SIZE = 40;
 const SCAN_BUDGET = Number(process.env.STASHDB_FILTER_SCAN_BUDGET ?? 5);
 const CURSOR_TTL_MS = 5 * 60_000;

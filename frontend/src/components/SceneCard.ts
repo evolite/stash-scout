@@ -37,6 +37,8 @@ function badgeFor(s: Scene, status: SceneStatus | undefined): { text: string; cl
       return { text: "Monitored", className: "badge-monitored" };
     case "previously-added":
       return { text: "Unmonitored", className: "badge-removed" };
+    case "skipped":
+      return { text: "Skipped", className: "badge-removed" };
   }
   if (s.sourceLabel) return { text: s.sourceLabel, className: "bg-black/75 text-text border border-white/[.12] font-semibold" };
   if (status?.kind === "not-added" && isWithinLastWeek(s.release_date)) return { text: "New", className: "badge-new" };
@@ -121,7 +123,7 @@ function renderHoverActions(s: Scene, status: SceneStatus | undefined, onStatusC
           onStatusChange();
         }),
       );
-    } else if (status.kind === "not-added" || status.kind === "previously-added") {
+    } else if ((status.kind === "not-added" && status.whisparrConfigured) || status.kind === "previously-added") {
       buttons.push(
         hoverButton("Skip — permanently dismiss this scene", iconMinus(), "skip", async () => {
           await api.ignoreScene(s.id);
@@ -130,9 +132,9 @@ function renderHoverActions(s: Scene, status: SceneStatus | undefined, onStatusC
       );
     }
 
-    if (status.kind === "not-added" && status.whisparrConfigured) {
+    if ((status.kind === "not-added" && status.whisparrConfigured) || status.kind === "skipped") {
       buttons.push(
-        hoverButton("Add Scene", iconPlus(), "add", async () => {
+        hoverButton(status.kind === "skipped" ? "Un-skip and add" : "Add Scene", iconPlus(), "add", async () => {
           await api.addToWhisparr(s.id);
           afterAdd();
         }),

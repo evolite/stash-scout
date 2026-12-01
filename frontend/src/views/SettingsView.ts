@@ -345,7 +345,7 @@ export function renderSettingsView(): HTMLElement {
     const backupHint = document.createElement("p");
     backupHint.className = "m-0 text-xs text-muted";
     backupHint.textContent =
-      "Downloads your saved filters, ignored scenes, exclude tags and settings. Stored API keys are encrypted with data/.secret-key, which is not included: restoring on this install keeps them, restoring elsewhere means re-entering them. To restore, stop the container, replace data/app.db, and start it again.";
+      "Downloads your saved filters, exclude tags and settings. Skipped scenes live in Whisparr (tagged scout-skip), so back that up too. Stored API keys are encrypted with data/.secret-key, which is not included: restoring on this install keeps them, restoring elsewhere means re-entering them. To restore, stop the container, replace data/app.db, and start it again.";
     const backupBtn = document.createElement("button");
     backupBtn.type = "button";
     backupBtn.className = "bg-black/20 text-text hover:bg-white/10 rounded px-2.5 py-1.5 text-xs self-start transition disabled:opacity-40";

@@ -21,9 +21,23 @@ const SCHEMA = `
     name TEXT NOT NULL,
     added_at TEXT NOT NULL
   );
+  -- Legacy: skips now live in Whisparr. Rows left here are still being migrated (see skipMigration.ts).
   CREATE TABLE IF NOT EXISTS ignored_scenes (
     id TEXT PRIMARY KEY,
     ignored_at TEXT NOT NULL
+  );
+  -- Rollback copy of every skip moved to Whisparr.
+  CREATE TABLE IF NOT EXISTS ignored_scenes_migrated (
+    id TEXT PRIMARY KEY,
+    ignored_at TEXT NOT NULL,
+    migrated_at TEXT NOT NULL
+  );
+  -- What undo needs; Whisparr (the scout-skip tag) is the source of truth for what is skipped.
+  CREATE TABLE IF NOT EXISTS skip_log (
+    stash_id TEXT PRIMARY KEY,
+    movie_id INTEGER NOT NULL,
+    created INTEGER NOT NULL,
+    skipped_at TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
