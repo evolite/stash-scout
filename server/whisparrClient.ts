@@ -11,6 +11,12 @@ export interface WhisparrScene {
   tags?: number[];
 }
 
+export class WhisparrError extends Error {
+  constructor(message: string, readonly status: number, readonly body: string) {
+    super(message);
+  }
+}
+
 export const SKIP_TAG_LABEL = "scout-skip";
 const TAG_CACHE_TTL_MS = 60_000;
 
@@ -45,9 +51,10 @@ export class WhisparrClient {
     headers.set("X-Api-Key", this.cfg.whisparrApiKey!);
     if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
     const res = await fetch(url, { ...init, headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-    if (!res.ok) throw new Error(`Whisparr ${init.method ?? "GET"} ${path} failed: HTTP ${res.status}`);
-    if (res.status === 204) return undefined as T;
-    return (await res.json()) as T;
+    const text = await res.text();
+    if (!res.ok) throw new WhisparrError(`Whisparr ${init.method ?? "GET"} ${path} failed: HTTP ${res.status}`, res.status, text);
+    // DELETE answers 200 with an empty body.
+    return (text ? JSON.parse(text) : undefined) as T;
   }
 
   async getRootFolders() {

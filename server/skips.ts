@@ -1,11 +1,25 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { AppConfig } from "./config.js";
 import { isWhisparrConfigured } from "./config.js";
-import type { WhisparrClient } from "./whisparrClient.js";
+import { WhisparrError, type WhisparrClient } from "./whisparrClient.js";
+
+/** Whisparr rejects scenes its metadata doesn't know yet (e.g. brand-new releases). */
+function isUnknownToWhisparr(err: unknown): boolean {
+  return err instanceof WhisparrError && err.status === 400 && /not found/i.test(err.body);
+}
 
 /** Skips a scene in Whisparr and logs what undo needs. */
 export async function skipScene(db: DatabaseSync, whisparr: WhisparrClient, stashId: string, at = new Date().toISOString()): Promise<void> {
-  const { movieId, created } = await whisparr.skipScene(stashId);
+  let result: { movieId: number; created: boolean };
+  try {
+    result = await whisparr.skipScene(stashId);
+  } catch (err) {
+    if (!isUnknownToWhisparr(err)) throw err;
+    // Parked locally; migrateLegacySkips moves it into Whisparr once Whisparr knows the scene.
+    db.prepare("INSERT OR IGNORE INTO ignored_scenes (id, ignored_at) VALUES (?, ?)").run(stashId, at);
+    return;
+  }
+  const { movieId, created } = result;
   db.prepare(
     "INSERT INTO skip_log (stash_id, movie_id, created, skipped_at) VALUES (?, ?, ?, ?) ON CONFLICT(stash_id) DO UPDATE SET movie_id = excluded.movie_id, skipped_at = excluded.skipped_at",
   ).run(stashId, movieId, created ? 1 : 0, at);
@@ -13,15 +27,24 @@ export async function skipScene(db: DatabaseSync, whisparr: WhisparrClient, stas
 
 /** Undoes the most recent skip that is still in effect. Returns its StashDB id, or null. */
 export async function undoLatestSkip(db: DatabaseSync, whisparr: WhisparrClient): Promise<string | null> {
-  const rows = db.prepare("SELECT stash_id, movie_id, created FROM skip_log ORDER BY skipped_at DESC").all() as {
+  const parked = db.prepare("SELECT id, ignored_at FROM ignored_scenes ORDER BY ignored_at DESC LIMIT 1").get() as
+    | { id: string; ignored_at: string }
+    | undefined;
+  const rows = db.prepare("SELECT stash_id, movie_id, created, skipped_at FROM skip_log ORDER BY skipped_at DESC").all() as {
     stash_id: string;
     movie_id: number;
     created: number;
+    skipped_at: string;
   }[];
   for (const row of rows) {
+    if (parked && parked.ignored_at > row.skipped_at) break;
     const undone = await whisparr.unskipScene(row.movie_id, !!row.created);
     db.prepare("DELETE FROM skip_log WHERE stash_id = ?").run(row.stash_id);
     if (undone) return row.stash_id;
+  }
+  if (parked) {
+    db.prepare("DELETE FROM ignored_scenes WHERE id = ?").run(parked.id);
+    return parked.id;
   }
   return null;
 }
