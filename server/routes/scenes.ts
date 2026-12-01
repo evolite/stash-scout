@@ -7,9 +7,10 @@ import type { WhisparrClient } from "../whisparrClient.js";
 import { getGlobalExcludeIds, mergeExcludeIds, getSubscribedFeed } from "../subscribedFeed.js";
 import { getSkippedIds } from "../skips.js";
 import { db } from "../db.js";
+import type { PreferenceScorer } from "../preferenceScorer.js";
 import { fetchFilteredPage, parseHide } from "../statusFilter.js";
 
-export function scenesRouter(stashdb: StashDBClient, cfg: AppConfig, localStash: LocalStashClient, whisparr: WhisparrClient) {
+export function scenesRouter(stashdb: StashDBClient, cfg: AppConfig, localStash: LocalStashClient, whisparr: WhisparrClient, scorer: PreferenceScorer) {
   const router = Router();
 
   router.get("/scenes", async (req, res) => {
@@ -45,14 +46,14 @@ export function scenesRouter(stashdb: StashDBClient, cfg: AppConfig, localStash:
           cacheKey,
           { requireUnadded: unadded, maxDurationSeconds: maxDuration, excludeIds: ignoredIds, hide, bypassCache: refresh },
         );
-        res.json(result);
+        res.json(await scorer.annotate(result));
         return;
       }
 
       const result = allExcludes.length > 0
         ? await stashdb.queryScenesExcluding(input, allExcludes, refresh)
         : await stashdb.queryScenes(input, refresh);
-      res.json(result);
+      res.json(await scorer.annotate(result));
     } catch (err) {
       res.status(502).json({ error: (err as Error).message });
     }
@@ -85,7 +86,7 @@ export function scenesRouter(stashdb: StashDBClient, cfg: AppConfig, localStash:
         cacheKey,
         { requireUnadded: unadded, excludeIds: ignoredIds, hide, bypassCache: refresh },
       );
-      res.json(result);
+      res.json(await scorer.annotate(result));
     } catch (err) {
       res.status(502).json({ error: (err as Error).message });
     }
@@ -187,7 +188,7 @@ export function scenesRouter(stashdb: StashDBClient, cfg: AppConfig, localStash:
       const unadded = q.unadded !== "0";
       const hide = parseHide(q.hide);
       const result = await getSubscribedFeed({ stashdb, cfg, localStash, whisparr }, { window, page, perPage, refresh, source, unadded, hide });
-      res.json(result);
+      res.json(await scorer.annotate(result));
     } catch (err) {
       res.status(502).json({ error: (err as Error).message });
     }

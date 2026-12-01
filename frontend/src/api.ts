@@ -1,5 +1,14 @@
 import type { Scene, SceneStatus, GlobalExcludeTag, StatsSummary, PerformerDetails, PerformerResult, StudioDetails, SavedFilter as BaseSavedFilter, SavedPerformerSearch } from "../../shared/types.js";
 import { hideParam } from "./genderPrefs.js";
+export interface PreferenceStatus {
+  enabled: boolean;
+  state: "off" | "training" | "ready" | "not-enough-data" | "unavailable";
+  adds: number;
+  skips: number;
+  auc?: number;
+  error?: string;
+}
+
 export type { Scene, SceneStatus, GlobalExcludeTag, StatsSummary, PerformerDetails, PerformerResult, StudioDetails, SavedPerformerSearch };
 
 export interface VersionInfo {
@@ -192,6 +201,13 @@ export const api = {
     }),
   setFavoritesSubscribed: (enabled: boolean) =>
     req(`/api/settings/favorites-subscribed`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled }),
+    }),
+  preferenceScoring: () => req<PreferenceStatus>(`/api/settings/preference-scoring`),
+  setPreferenceScoring: (enabled: boolean) =>
+    req<PreferenceStatus>(`/api/settings/preference-scoring`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ enabled }),

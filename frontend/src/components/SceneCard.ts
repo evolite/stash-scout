@@ -45,6 +45,20 @@ function badgeFor(s: Scene, status: SceneStatus | undefined): { text: string; cl
   return undefined;
 }
 
+const DIM_AT_OR_BELOW = 30;
+
+/** Preference Scorer chip: 0 red, 50 neutral, 100 green. */
+function renderScoreChip(pref: NonNullable<Scene["preference"]>): HTMLElement {
+  const chip = document.createElement("span");
+  chip.className = "SceneCard-score";
+  chip.textContent = String(pref.score);
+  const lean = Math.abs(pref.score - 50) / 50;
+  chip.style.background = `hsl(${Math.round(pref.score * 1.2)} ${Math.round(25 + 45 * lean)}% 32%)`;
+  const side = pref.score >= 50 ? "Likely add" : "Likely skip";
+  chip.title = `${side} (${pref.score}/100): ${pref.reasons.length ? pref.reasons.join(", ") : "not much to go on yet"}`;
+  return chip;
+}
+
 const PREVIEW_DELAY_MS = 1000;
 let previewEl: HTMLDivElement | null = null;
 let previewTimer: ReturnType<typeof setTimeout> | undefined;
@@ -159,6 +173,11 @@ function renderHoverActions(s: Scene, status: SceneStatus | undefined, onStatusC
 export function renderSceneCard(s: Scene, status: SceneStatus | undefined, onStatusChange: () => void, onRemove: () => Restore | void): HTMLElement {
   const card = document.createElement("div");
   card.className = "group relative bg-surface rounded-lg shadow-card overflow-hidden flex flex-col transition-shadow duration-150 ease-out hover:shadow-[0_2px_4px_rgba(0,0,0,.4),0_8px_24px_rgba(0,0,0,.5)]";
+
+  if (s.preference) {
+    card.appendChild(renderScoreChip(s.preference));
+    if (s.preference.score <= DIM_AT_OR_BELOW) card.classList.add("opacity-50", "hover:opacity-100");
+  }
 
   const badge = badgeFor(s, status);
   if (badge) {

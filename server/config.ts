@@ -11,6 +11,7 @@ export interface AppConfig {
   whisparrQualityProfileId?: number;
   favoritesSubscribed?: boolean;
   favoritesAutoAdd?: boolean;
+  preferenceScoring?: boolean;
   extraHeaders?: string;
   authMode: "off" | "local" | "oidc";
   authUsername?: string;

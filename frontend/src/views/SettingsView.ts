@@ -1,4 +1,4 @@
-import { api } from "../api.js";
+import { api, type PreferenceStatus } from "../api.js";
 import {
   GENDERS,
   getShownGenders,
@@ -130,6 +130,67 @@ function renderNav(nav: HTMLElement, pages: SettingsPage[], saveBar: HTMLElement
     nav.appendChild(block);
   }
   showPage(localStorage.getItem(SAVED_PAGE_KEY) ?? pages[0].id);
+}
+
+function preferenceStatusText(st: PreferenceStatus): string {
+  switch (st.state) {
+    case "off":
+      return "Off.";
+    case "training":
+      return `Learning from ${st.adds} adds and ${st.skips} skips…`;
+    case "ready":
+      return `Learned from ${st.adds} adds and ${st.skips} skips · accuracy (AUC) ${st.auc?.toFixed(2)}`;
+    case "not-enough-data":
+      return `Needs at least 20 adds and 20 skips (has ${st.adds} and ${st.skips}).`;
+    case "unavailable":
+      return `Unavailable: ${st.error ?? "Whisparr is not reachable"}.`;
+  }
+}
+
+function renderPreferencePanel(): HTMLElement {
+  const panel = document.createElement("div");
+  panel.className = "p-5 flex flex-col gap-3";
+  const title = document.createElement("h3");
+  title.className = "m-0 text-sm font-semibold";
+  title.textContent = "Preference Scorer";
+  const hint = document.createElement("p");
+  hint.className = "m-0 text-xs text-muted";
+  hint.textContent =
+    "Scores every scene 0–100 on how likely you are to add it rather than skip it, learned from the studios, performers and tags of what you've added and skipped in Whisparr. 50 means no lean; scenes at 30 or below are dimmed. Hover a score to see why. Auto-added scenes don't count.";
+  const row = document.createElement("label");
+  row.className = "flex items-center gap-2 text-sm";
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  checkbox.disabled = true;
+  const label = document.createElement("span");
+  label.textContent = "Show preference scores";
+  row.append(checkbox, label);
+  const status = document.createElement("p");
+  status.className = "m-0 text-xs text-muted";
+  status.textContent = "Loading…";
+  panel.append(title, hint, row, status);
+
+  let poll: ReturnType<typeof setTimeout> | undefined;
+  const show = (st: PreferenceStatus) => {
+    checkbox.checked = st.enabled;
+    checkbox.disabled = false;
+    status.textContent = preferenceStatusText(st);
+    clearTimeout(poll);
+    if (st.state === "training" && panel.isConnected) poll = setTimeout(() => void api.preferenceScoring().then(show), 2000);
+  };
+  checkbox.addEventListener("change", async () => {
+    checkbox.disabled = true;
+    status.textContent = checkbox.checked ? "Learning…" : "Turning off…";
+    try {
+      show(await api.setPreferenceScoring(checkbox.checked));
+    } catch (err) {
+      checkbox.checked = !checkbox.checked;
+      checkbox.disabled = false;
+      status.textContent = (err as Error).message;
+    }
+  });
+  void api.preferenceScoring().then(show, (err: Error) => (status.textContent = err.message));
+  return panel;
 }
 
 export function renderSettingsView(): HTMLElement {
@@ -427,6 +488,8 @@ export function renderSettingsView(): HTMLElement {
     }
     sceneFilterPanel.appendChild(sfRow);
     addPage("Browsing", "hide", "Hide Scenes by Gender", sceneFilterPanel, false);
+
+    addPage("Browsing", "preference", "Preference Scorer", renderPreferencePanel(), false);
 
     const excludePanel = document.createElement("div");
     excludePanel.className = "bg-surface border border-line rounded-lg p-5 flex flex-col gap-3";

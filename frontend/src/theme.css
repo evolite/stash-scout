@@ -60,6 +60,10 @@ html.sfw .SceneCard-text {
     @apply bg-surface-3 text-text-faint border border-line;
   }
 
+  .SceneCard-score {
+    @apply absolute top-2 right-2 z-10 rounded px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-white shadow-card;
+  }
+
   .SceneCard-duration {
     @apply absolute bottom-2 left-2 z-10 rounded bg-black/55 text-white text-[11px] px-1.5 py-0.5;
   }

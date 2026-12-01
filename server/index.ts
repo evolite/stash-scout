@@ -22,12 +22,14 @@ import { requireAuth } from "./auth.js";
 import { startAutoAdd } from "./autoAdd.js";
 import { healthRouter } from "./health.js";
 import { migrateLegacySkips } from "./skips.js";
+import { PreferenceScorer } from "./preferenceScorer.js";
 
 const cfg = await loadInitialConfig();
 
 const stashdb = new StashDBClient(cfg);
 const localStash = new LocalStashClient(cfg);
 const whisparr = new WhisparrClient(cfg);
+const scorer = new PreferenceScorer(cfg, whisparr);
 
 const app = express();
 app.disable("x-powered-by");
@@ -40,14 +42,14 @@ app.use(express.json({ limit: "5mb" }));
 
 app.use("/api", authRouter(cfg));
 app.use("/api", requireAuth(cfg));
-app.use("/api", scenesRouter(stashdb, cfg, localStash, whisparr));
+app.use("/api", scenesRouter(stashdb, cfg, localStash, whisparr, scorer));
 app.use("/api", sceneStatusRouter(cfg, localStash, whisparr));
 app.use("/api", whisparrRouter(cfg, whisparr));
 app.use("/api", filtersRouter());
 app.use("/api", performerSearchesRouter());
 app.use("/api", ignoredScenesRouter(cfg, whisparr));
 app.use("/api", globalExcludeTagsRouter());
-app.use("/api", settingsRouter(cfg, localStash, whisparr));
+app.use("/api", settingsRouter(cfg, localStash, whisparr, scorer));
 app.use("/api", statsRouter(cfg, whisparr));
 
 const { version } = JSON.parse(readFileSync(path.join(process.cwd(), "package.json"), "utf8")) as { version: string };

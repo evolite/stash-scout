@@ -8,6 +8,8 @@ export interface Scene {
   images: { id: string; url: string; width: number; height: number }[];
   performers: { performer: { id: string; name: string; gender: string | null }; as: string | null }[];
   sourceLabel?: string;
+  /** 0-100: how likely this scene is to be added rather than skipped (Preference Scorer). */
+  preference?: { score: number; reasons: string[] };
 }
 
 export interface StashImage {

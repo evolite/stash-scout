@@ -9,6 +9,11 @@ export interface WhisparrScene {
   title?: string;
   added?: string;
   tags?: number[];
+  studioForeignId?: string;
+  studioTitle?: string;
+  performerForeignIds?: string[];
+  performerNames?: string[];
+  genres?: string[];
 }
 
 export class WhisparrError extends Error {
@@ -18,6 +23,8 @@ export class WhisparrError extends Error {
 }
 
 export const SKIP_TAG_LABEL = "scout-skip";
+/** Marks entries added by auto-add, so they aren't counted as the user's own adds. */
+export const AUTO_TAG_LABEL = "scout-auto";
 const TAG_CACHE_TTL_MS = 60_000;
 
 export interface WhisparrQueueItem {
@@ -39,7 +46,7 @@ export class WhisparrClient {
   private queueCache?: { fetchedAt: number; promise: Promise<WhisparrQueueItem[]> };
   private movieIndex?: { list: WhisparrScene[]; byKey: Map<string, WhisparrScene>; byId: Map<number, WhisparrScene> };
   private queueIndex?: { list: WhisparrQueueItem[]; byMovieId: Map<number, WhisparrQueueItem> };
-  private skipTagCache?: { at: number; promise: Promise<number | null> };
+  private readonly tagCache = new Map<string, { at: number; promise: Promise<number | null> }>();
 
   constructor(private readonly cfg: AppConfig) {}
 
@@ -141,7 +148,10 @@ export class WhisparrClient {
   async setMonitored(movieId: number, monitored: boolean): Promise<WhisparrScene> {
     const movie = (await this.getMovieIndex()).byId.get(movieId);
     if (!movie) throw new Error(`Whisparr movie ${movieId} not found`);
-    return this.updateMovie({ ...movie, monitored });
+    // Re-monitoring by hand makes it the user's own add, even if auto-add created it.
+    const autoTag = monitored ? await this.findTagId(AUTO_TAG_LABEL) : null;
+    const tags = autoTag === null ? movie.tags : (movie.tags ?? []).filter((t) => t !== autoTag);
+    return this.updateMovie({ ...movie, monitored, tags });
   }
 
   private requireFullConfig(): { qualityProfileId: number; rootFolderPath: string } {
@@ -172,8 +182,11 @@ export class WhisparrClient {
     return updated;
   }
 
-  /** Adds and monitors a scene. A skipped scene already in Whisparr is un-skipped and searched instead. */
-  async addScene(stashId: string): Promise<WhisparrScene> {
+  /**
+   * Adds and monitors a scene. A skipped scene already in Whisparr is un-skipped and searched instead.
+   * `auto` marks it as added by auto-add rather than by the user.
+   */
+  async addScene(stashId: string, opts: { auto?: boolean } = {}): Promise<WhisparrScene> {
     const existing = await this.getSceneByStashId(stashId);
     const skipTag = await this.findSkipTagId();
     if (existing && skipTag !== null && existing.tags?.includes(skipTag)) {
@@ -181,28 +194,38 @@ export class WhisparrClient {
       await this.request("/command", { method: "POST", body: JSON.stringify({ name: "MoviesSearch", movieIds: [updated.id] }) });
       return updated;
     }
-    return this.createMovie(stashId, { monitored: true, search: true, tags: [] });
+    const tags = opts.auto ? [await this.ensureTagId(AUTO_TAG_LABEL)] : [];
+    return this.createMovie(stashId, { monitored: true, search: true, tags });
   }
 
-  /** The id of the skip tag, or null if it doesn't exist yet. Never creates it. */
-  findSkipTagId(): Promise<number | null> {
+  getMovies(): Promise<WhisparrScene[]> {
+    return this.getMovieList();
+  }
+
+  /** The id of a tag by label, or null if it doesn't exist yet. Never creates it. */
+  findTagId(label: string): Promise<number | null> {
     const now = Date.now();
-    if (this.skipTagCache && now - this.skipTagCache.at < TAG_CACHE_TTL_MS) return this.skipTagCache.promise;
+    const cached = this.tagCache.get(label);
+    if (cached && now - cached.at < TAG_CACHE_TTL_MS) return cached.promise;
     const promise = this.request<{ id: number; label: string }[]>("/tag")
-      .then((tags) => tags.find((t) => t.label === SKIP_TAG_LABEL)?.id ?? null)
+      .then((tags) => tags.find((t) => t.label === label)?.id ?? null)
       .catch((err) => {
-        this.skipTagCache = undefined;
+        this.tagCache.delete(label);
         throw err;
       });
-    this.skipTagCache = { at: now, promise };
+    this.tagCache.set(label, { at: now, promise });
     return promise;
   }
 
-  private async ensureSkipTagId(): Promise<number> {
-    const existing = await this.findSkipTagId();
+  findSkipTagId(): Promise<number | null> {
+    return this.findTagId(SKIP_TAG_LABEL);
+  }
+
+  private async ensureTagId(label: string): Promise<number> {
+    const existing = await this.findTagId(label);
     if (existing !== null) return existing;
-    const created = await this.request<{ id: number }>("/tag", { method: "POST", body: JSON.stringify({ label: SKIP_TAG_LABEL }) });
-    this.skipTagCache = { at: Date.now(), promise: Promise.resolve(created.id) };
+    const created = await this.request<{ id: number }>("/tag", { method: "POST", body: JSON.stringify({ label }) });
+    this.tagCache.set(label, { at: Date.now(), promise: Promise.resolve(created.id) });
     return created.id;
   }
 
@@ -217,7 +240,7 @@ export class WhisparrClient {
    * or the tag added to an entry that already exists. `created` tells undo which one to reverse.
    */
   async skipScene(stashId: string): Promise<{ movieId: number; created: boolean }> {
-    const tag = await this.ensureSkipTagId();
+    const tag = await this.ensureTagId(SKIP_TAG_LABEL);
     const existing = await this.getSceneByStashId(stashId);
     if (existing) {
       const tags = existing.tags ?? [];

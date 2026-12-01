@@ -15,6 +15,7 @@ interface StoredSettings {
   whisparrQualityProfileId?: number;
   favoritesSubscribed?: boolean;
   favoritesAutoAdd?: boolean;
+  preferenceScoring?: boolean;
   extraHeaders?: string;
   cfAccessClientId?: string;
   cfAccessClientSecret?: string;
@@ -53,6 +54,7 @@ async function persist(cfg: AppConfig): Promise<void> {
     whisparrQualityProfileId: cfg.whisparrQualityProfileId,
     favoritesSubscribed: cfg.favoritesSubscribed,
     favoritesAutoAdd: cfg.favoritesAutoAdd,
+    preferenceScoring: cfg.preferenceScoring,
     authMode: cfg.authMode,
     authUsername: cfg.authUsername,
     authPasswordHash: cfg.authPasswordHash,
@@ -97,6 +99,7 @@ export async function loadInitialConfig(): Promise<AppConfig> {
       s.whisparrQualityProfileId ?? (envFallback("WHISPARR_QUALITY_PROFILE_ID") ? Number(envFallback("WHISPARR_QUALITY_PROFILE_ID")) : undefined),
     favoritesSubscribed: s.favoritesSubscribed ?? true,
     favoritesAutoAdd: s.favoritesAutoAdd ?? (envFallback("FAVORITES_AUTO_ADD") === "true"),
+    preferenceScoring: s.preferenceScoring ?? false,
     extraHeaders: await readSecret("extraHeaders", s.extraHeaders, undefined),
     authMode: (envFallback("AUTH_MODE_FORCE") === "off" ? "off" : s.authMode) ?? (envFallback("AUTH_MODE") as AppConfig["authMode"] | undefined) ?? "off",
     authUsername: s.authUsername ?? envFallback("AUTH_USERNAME"),

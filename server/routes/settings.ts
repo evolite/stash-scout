@@ -11,6 +11,7 @@ import type { WhisparrClient } from "../whisparrClient.js";
 import { updateConfig } from "../settingsStore.js";
 import { hashPassword } from "../auth.js";
 import { discoverOidc } from "./auth.js";
+import type { PreferenceScorer } from "../preferenceScorer.js";
 
 const EDITABLE_FIELDS = [
   "stashdbUrl",
@@ -61,7 +62,7 @@ async function authConfigError(next: AppConfig): Promise<string | null> {
   }
 }
 
-export function settingsRouter(cfg: AppConfig, localStash: LocalStashClient, whisparr: WhisparrClient) {
+export function settingsRouter(cfg: AppConfig, localStash: LocalStashClient, whisparr: WhisparrClient, scorer: PreferenceScorer) {
   const router = Router();
   const saveLimiter = rateLimit({ windowMs: 60_000, limit: 30 });
 
@@ -146,6 +147,16 @@ export function settingsRouter(cfg: AppConfig, localStash: LocalStashClient, whi
     if (typeof req.body.enabled !== "boolean") return res.status(400).json({ error: "enabled must be a boolean" });
     await updateConfig(cfg, { favoritesSubscribed: req.body.enabled });
     res.status(204).end();
+  });
+
+  router.get("/settings/preference-scoring", async (_req, res) => {
+    res.json(await scorer.status());
+  });
+
+  router.put("/settings/preference-scoring", saveLimiter, async (req, res) => {
+    if (typeof req.body.enabled !== "boolean") return res.status(400).json({ error: "enabled must be a boolean" });
+    await updateConfig(cfg, { preferenceScoring: req.body.enabled });
+    res.json(await scorer.status());
   });
 
   router.get("/settings/test", async (_req, res) => {

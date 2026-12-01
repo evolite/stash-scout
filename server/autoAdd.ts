@@ -28,7 +28,7 @@ export function startAutoAdd(
       for (const scene of scenes) {
         if ((failures.get(scene.id) ?? 0) >= MAX_FAILURES) continue;
         try {
-          await deps.whisparr.addScene(scene.id); // NOSONAR
+          await deps.whisparr.addScene(scene.id, { auto: true }); // NOSONAR
           console.log(`auto-monitor: "${scene.title ?? scene.id}" → Whisparr`);
         } catch (err) {
           failures.set(scene.id, (failures.get(scene.id) ?? 0) + 1);
