@@ -6,7 +6,20 @@ export interface PreferenceStatus {
   adds: number;
   skips: number;
   auc?: number;
+  thresholds?: { t: number; precision: number; recall: number }[];
+  autoAddMinScore: number | null;
   error?: string;
+}
+
+/** Same bar as the server's GATE_MIN_AUC: below it the auto-add gate is ignored. */
+export const GATE_MIN_AUC = 0.75;
+
+export interface AutoAddPreview {
+  gate: "active" | "inactive";
+  reason?: string;
+  minScore?: number;
+  wouldAdd: { id: string; title: string | null; score: number | null }[];
+  held: { id: string; title: string | null; score: number | null }[];
 }
 
 export type { Scene, SceneStatus, GlobalExcludeTag, StatsSummary, PerformerDetails, PerformerResult, StudioDetails, SavedPerformerSearch };
@@ -212,6 +225,13 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ enabled }),
     }),
+  setAutoAddThreshold: (minScore: number | null) =>
+    req<PreferenceStatus>(`/api/settings/auto-add-threshold`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ minScore }),
+    }),
+  autoAddPreview: () => req<AutoAddPreview>(`/api/auto-add/preview`),
   setFavoritesAutoAdd: (enabled: boolean) =>
     req(`/api/settings/favorites-auto-add`, {
       method: "PUT",

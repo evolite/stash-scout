@@ -297,6 +297,18 @@ paths:
       requestBody:
         content: { application/json: { schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } } } }
       responses: { "200": { description: New status, content: { application/json: { schema: { $ref: "#/components/schemas/PreferenceStatus" } } } }, "400": { description: enabled must be a boolean } }
+  /api/settings/auto-add-threshold:
+    put:
+      operationId: setAutoAddThreshold
+      summary: Auto-add only scenes whose preference score is at least minScore (null = add every match)
+      requestBody:
+        content: { application/json: { schema: { type: object, required: [minScore], properties: { minScore: { type: integer, nullable: true, minimum: 50, maximum: 95, multipleOf: 5 } } } } }
+      responses: { "200": { description: New status, content: { application/json: { schema: { $ref: "#/components/schemas/PreferenceStatus" } } } }, "400": { description: Invalid minScore } }
+  /api/auto-add/preview:
+    get:
+      operationId: previewAutoAdd
+      summary: What the next auto-add run would add or hold back, without adding anything
+      responses: { "200": { description: Preview, content: { application/json: { schema: { type: object, properties: { gate: { type: string, enum: [active, inactive] }, reason: { type: string }, minScore: { type: integer }, wouldAdd: { type: array, items: { $ref: "#/components/schemas/AutoAddCandidate" } }, held: { type: array, items: { $ref: "#/components/schemas/AutoAddCandidate" } } } } } } }, "502": { description: Feed query failed } }
   /api/settings/favorites-subscribed:
     put:
       operationId: setFavoritesSubscribed
@@ -372,7 +384,15 @@ components:
         adds: { type: integer }
         skips: { type: integer }
         auc: { type: number, description: Held-out accuracy (area under ROC) }
+        thresholds: { type: array, items: { type: object, properties: { t: { type: integer }, precision: { type: number }, recall: { type: number } } }, description: Held-out precision and recall per auto-add threshold }
+        autoAddMinScore: { type: integer, nullable: true }
         error: { type: string }
+    AutoAddCandidate:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string, nullable: true }
+        score: { type: integer, nullable: true }
     SceneStatus:
       type: object
       required: [kind]

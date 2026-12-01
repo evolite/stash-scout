@@ -5,6 +5,7 @@ flowchart TD
   save["Save filter"]
   sub["Subscribe to filter"]
   auto{"Auto-add enabled?"}
+  gate{"Score gate set and model ready: score >= threshold?"}
   feed["Feed: new unadded scenes"]
   skip["Skip scene"]
   add["Add to Whisparr"]
@@ -19,7 +20,9 @@ flowchart TD
   results --> add
   save --> sub
   sub --> auto
-  auto -->|yes| hourly
+  auto -->|yes| gate
+  gate -->|"yes, or gate inactive"| hourly
+  gate -->|no| feed
   auto -->|no| feed
   feed --> add
   feed --> skip

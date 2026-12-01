@@ -12,6 +12,7 @@ import { updateConfig } from "../settingsStore.js";
 import { hashPassword } from "../auth.js";
 import { discoverOidc } from "./auth.js";
 import type { PreferenceScorer } from "../preferenceScorer.js";
+import { selectAutoAdds, type AutoAddDeps } from "../autoAdd.js";
 
 const EDITABLE_FIELDS = [
   "stashdbUrl",
@@ -62,7 +63,7 @@ async function authConfigError(next: AppConfig): Promise<string | null> {
   }
 }
 
-export function settingsRouter(cfg: AppConfig, localStash: LocalStashClient, whisparr: WhisparrClient, scorer: PreferenceScorer) {
+export function settingsRouter(cfg: AppConfig, localStash: LocalStashClient, whisparr: WhisparrClient, scorer: PreferenceScorer, autoAddDeps: AutoAddDeps) {
   const router = Router();
   const saveLimiter = rateLimit({ windowMs: 60_000, limit: 30 });
 
@@ -157,6 +158,25 @@ export function settingsRouter(cfg: AppConfig, localStash: LocalStashClient, whi
     if (typeof req.body.enabled !== "boolean") return res.status(400).json({ error: "enabled must be a boolean" });
     await updateConfig(cfg, { preferenceScoring: req.body.enabled });
     res.json(await scorer.status());
+  });
+
+  router.put("/settings/auto-add-threshold", saveLimiter, async (req, res) => {
+    const v = req.body.minScore;
+    const valid = v === null || (Number.isInteger(v) && v >= 50 && v <= 95 && v % 5 === 0);
+    if (!valid) return res.status(400).json({ error: "minScore must be null or 50-95 in steps of 5" });
+    await updateConfig(cfg, { autoAddMinScore: v });
+    res.json(await scorer.status());
+  });
+
+  const previewLimiter = rateLimit({ windowMs: 60_000, limit: 6 });
+  router.get("/auto-add/preview", previewLimiter, async (_req, res) => {
+    try {
+      const sel = await selectAutoAdds(cfg, autoAddDeps);
+      const brief = (c: { scene: { id: string; title: string | null }; score: number | null }) => ({ id: c.scene.id, title: c.scene.title, score: c.score });
+      res.json({ gate: sel.gate, reason: sel.reason, minScore: sel.minScore, wouldAdd: sel.add.map(brief), held: sel.held.slice(0, 25).map(brief) });
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
+    }
   });
 
   router.get("/settings/test", async (_req, res) => {

@@ -1,4 +1,4 @@
-import { api, type PreferenceStatus } from "../api.js";
+import { api, GATE_MIN_AUC, type AutoAddPreview, type PreferenceStatus } from "../api.js";
 import {
   GENDERS,
   getShownGenders,
@@ -147,6 +147,124 @@ function preferenceStatusText(st: PreferenceStatus): string {
   }
 }
 
+const DEFAULT_GATE = 80;
+
+function gateEstimate(st: PreferenceStatus, t: number): string {
+  const row = st.thresholds?.find((r) => r.t === t);
+  if (!row) return "";
+  return `At ${t}: about ${Math.round(row.precision * 10)} in 10 auto-adds would be scenes you'd add yourself, and it lets through about ${Math.round(row.recall * 100)}% of the scenes you'd add.`;
+}
+
+function gateStateText(st: PreferenceStatus): string {
+  if (st.autoAddMinScore == null) return "Off: auto-add adds every match.";
+  if (!st.enabled || st.state !== "ready") return `Inactive (scorer is ${st.enabled ? st.state : "off"}): auto-add adds every match.`;
+  if ((st.auc ?? 0) < GATE_MIN_AUC) return `Inactive (model AUC ${st.auc?.toFixed(2)} < ${GATE_MIN_AUC}): auto-add adds every match.`;
+  return `Active: auto-add only takes scenes scoring ${st.autoAddMinScore} or more.`;
+}
+
+function renderPreviewList(label: string, items: AutoAddPreview["wouldAdd"]): HTMLElement {
+  const block = document.createElement("div");
+  const h = document.createElement("p");
+  h.className = "m-0 text-xs font-semibold";
+  h.textContent = `${label} (${items.length})`;
+  const ul = document.createElement("ul");
+  ul.className = "m-0 mt-1 pl-4 text-xs text-muted flex flex-col gap-0.5";
+  for (const it of items.slice(0, 10)) {
+    const li = document.createElement("li");
+    const a = document.createElement("a");
+    a.href = `https://stashdb.org/scenes/${it.id}`;
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.className = "sfw-text hover:text-link";
+    a.textContent = it.title ?? it.id;
+    li.append(a, ` · ${it.score ?? "no score"}`);
+    ul.appendChild(li);
+  }
+  block.append(h, ul);
+  return block;
+}
+
+function renderAutoAddGate(): { el: HTMLElement; show: (st: PreferenceStatus) => void } {
+  const el = document.createElement("div");
+  el.className = "flex flex-col gap-2 border-t border-line pt-3 mt-1";
+  const title = document.createElement("h4");
+  title.className = "m-0 text-sm font-semibold";
+  title.textContent = "Auto-add gate";
+  const row = document.createElement("label");
+  row.className = "flex items-center gap-2 text-sm";
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  const label = document.createElement("span");
+  const slider = document.createElement("input");
+  slider.type = "range";
+  slider.min = "50";
+  slider.max = "95";
+  slider.step = "5";
+  slider.className = "w-40";
+  row.append(checkbox, label, slider);
+  const estimate = document.createElement("p");
+  estimate.className = "m-0 text-xs text-muted";
+  const state = document.createElement("p");
+  state.className = "m-0 text-xs text-muted";
+  const previewBtn = document.createElement("button");
+  previewBtn.type = "button";
+  previewBtn.className = "bg-black/20 text-text hover:bg-white/10 rounded px-2.5 py-1.5 text-xs self-start transition disabled:opacity-40";
+  previewBtn.textContent = "Preview next run";
+  const preview = document.createElement("div");
+  preview.className = "flex flex-col gap-2";
+  el.append(title, row, estimate, state, previewBtn, preview);
+
+  let current: PreferenceStatus | null = null;
+  const render = () => {
+    if (!current) return;
+    const t = Number(slider.value);
+    label.textContent = `Only auto-add scenes scoring at least ${t}`;
+    slider.disabled = !checkbox.checked;
+    estimate.textContent = checkbox.checked ? gateEstimate(current, t) : "";
+    state.textContent = gateStateText(current);
+  };
+  const save = async () => {
+    checkbox.disabled = slider.disabled = true;
+    try {
+      current = await api.setAutoAddThreshold(checkbox.checked ? Number(slider.value) : null);
+    } catch (err) {
+      state.textContent = (err as Error).message;
+    } finally {
+      checkbox.disabled = false;
+      render();
+    }
+  };
+  checkbox.addEventListener("change", () => void save());
+  slider.addEventListener("input", render);
+  slider.addEventListener("change", () => void save());
+  previewBtn.addEventListener("click", async () => {
+    previewBtn.disabled = true;
+    preview.replaceChildren();
+    try {
+      const p = await api.autoAddPreview();
+      const note = document.createElement("p");
+      note.className = "m-0 text-xs text-muted";
+      note.textContent = p.gate === "active" ? `Gate active at ${p.minScore}.` : `Gate inactive (${p.reason}): every match would be added.`;
+      preview.append(note, renderPreviewList("Would add", p.wouldAdd));
+      if (p.gate === "active") preview.append(renderPreviewList("Held for you", p.held));
+    } catch (err) {
+      preview.textContent = (err as Error).message;
+    } finally {
+      previewBtn.disabled = false;
+    }
+  });
+
+  return {
+    el,
+    show: (st) => {
+      current = st;
+      checkbox.checked = st.autoAddMinScore != null;
+      slider.value = String(st.autoAddMinScore ?? DEFAULT_GATE);
+      render();
+    },
+  };
+}
+
 function renderPreferencePanel(): HTMLElement {
   const panel = document.createElement("div");
   panel.className = "p-5 flex flex-col gap-3";
@@ -168,13 +286,15 @@ function renderPreferencePanel(): HTMLElement {
   const status = document.createElement("p");
   status.className = "m-0 text-xs text-muted";
   status.textContent = "Loading…";
-  panel.append(title, hint, row, status);
+  const gate = renderAutoAddGate();
+  panel.append(title, hint, row, status, gate.el);
 
   let poll: ReturnType<typeof setTimeout> | undefined;
   const show = (st: PreferenceStatus) => {
     checkbox.checked = st.enabled;
     checkbox.disabled = false;
     status.textContent = preferenceStatusText(st);
+    gate.show(st);
     clearTimeout(poll);
     if (st.state === "training" && panel.isConnected) poll = setTimeout(() => void api.preferenceScoring().then(show), 2000);
   };

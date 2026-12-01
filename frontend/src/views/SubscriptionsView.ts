@@ -1,4 +1,4 @@
-import { api, type SavedFilter, type SceneFilter } from "../api.js";
+import { api, GATE_MIN_AUC, type PreferenceStatus, type SavedFilter, type SceneFilter } from "../api.js";
 import type { Tab } from "../components/Navbar.js";
 import { PRIMARY_BTN } from "../components/filterControls.js";
 import { getState, setSubscriptionMode } from "../viewState.js";
@@ -175,13 +175,30 @@ export function renderSubscriptionsView(navigate: (tab: Tab) => void): HTMLEleme
     let filters: SavedFilter[];
     let favoritesSubscribed: boolean;
     let favoritesAutoAdd: boolean;
+    let pref: PreferenceStatus | null;
     try {
-      [filters, { favoritesSubscribed, favoritesAutoAdd }] = await Promise.all([api.listFilters(), api.getConfig()]);
+      [filters, { favoritesSubscribed, favoritesAutoAdd }, pref] = await Promise.all([
+        api.listFilters(),
+        api.getConfig(),
+        api.preferenceScoring().catch(() => null),
+      ]);
     } catch (err) {
       body.replaceChildren(el("p", "text-danger text-sm", `Couldn't load subscriptions: ${(err as Error).message}`));
       return;
     }
     body.replaceChildren();
+    if (pref?.autoAddMinScore != null) {
+      const active = pref.enabled && pref.state === "ready" && (pref.auc ?? 0) >= GATE_MIN_AUC;
+      body.appendChild(
+        el(
+          "p",
+          "m-0 mb-2 text-xs text-muted",
+          active
+            ? `Auto-add only takes scenes scoring ${pref.autoAddMinScore} or more (Settings › Preference Scorer).`
+            : `Auto-add's score gate (${pref.autoAddMinScore}) is inactive right now, so it adds every match (Settings › Preference Scorer).`,
+        ),
+      );
+    }
     const list = el("div", "flex flex-col gap-2");
     list.append(favoritesCard(favoritesSubscribed, favoritesAutoAdd));
     const cards = el("div", "flex flex-col gap-2");

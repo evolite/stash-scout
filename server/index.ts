@@ -49,7 +49,7 @@ app.use("/api", filtersRouter());
 app.use("/api", performerSearchesRouter());
 app.use("/api", ignoredScenesRouter(cfg, whisparr));
 app.use("/api", globalExcludeTagsRouter());
-app.use("/api", settingsRouter(cfg, localStash, whisparr, scorer));
+app.use("/api", settingsRouter(cfg, localStash, whisparr, scorer, { stashdb, localStash, whisparr, scorer }));
 app.use("/api", statsRouter(cfg, whisparr));
 
 const { version } = JSON.parse(readFileSync(path.join(process.cwd(), "package.json"), "utf8")) as { version: string };
@@ -76,7 +76,7 @@ const server = app.listen(cfg.port, "0.0.0.0", () => {
   console.log(`Stash Scout ${version} listening on http://0.0.0.0:${cfg.port}`);
   if (cfg.authMode === "off") console.warn("Authentication is off: anyone who can reach this port has full access. Enable it in Settings > Authentication.");
 });
-startAutoAdd(cfg, { stashdb, localStash, whisparr });
+startAutoAdd(cfg, { stashdb, localStash, whisparr, scorer });
 void migrateLegacySkips(db, cfg, whisparr).catch((err) => console.warn("skip migration failed:", (err as Error).message));
 
 function shutdown(signal: string): void {

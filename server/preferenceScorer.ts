@@ -55,11 +55,14 @@ export function sceneFeatures(s: Pick<Scene, "studio" | "performers" | "tags">):
   return out;
 }
 
-/** 0 = skipped, 1 = the user's own add, null = not a decision worth learning from. */
+/**
+ * 0 = skipped, 1 = the user's own add, null = not a decision worth learning from.
+ * An auto-add the user later unmonitored is a skip: the most useful correction the model can get.
+ */
 export function labelMovie(m: Pick<WhisparrScene, "tags" | "monitored" | "hasFile">, skipTag: number | null, autoTag: number | null): 0 | 1 | null {
   const tags = m.tags ?? [];
   if (skipTag !== null && tags.includes(skipTag)) return 0;
-  if (autoTag !== null && tags.includes(autoTag)) return null;
+  if (autoTag !== null && tags.includes(autoTag)) return m.monitored || m.hasFile ? null : 0;
   return m.monitored || m.hasFile ? 1 : null;
 }
 
@@ -193,12 +196,35 @@ export function auc(points: { s: number; y: 0 | 1 }[]): number {
   return (rankSum - (pos * (pos + 1)) / 2) / (pos * neg);
 }
 
+export interface ThresholdRow {
+  t: number;
+  /** Of held-out scenes scoring >= t, the share that were adds (classes weighted equally). */
+  precision: number;
+  /** Share of held-out adds scoring >= t. */
+  recall: number;
+}
+
 export interface TrainedModel {
   lr: Lr;
   platt: { a: number; c: number };
   auc: number;
   adds: number;
   skips: number;
+  thresholds: ThresholdRow[];
+}
+
+export const GATE_MIN_AUC = 0.75;
+
+function thresholdTable(points: { s: number; y: 0 | 1 }[]): ThresholdRow[] {
+  const adds = points.filter((p) => p.y === 1).length;
+  const skips = points.length - adds;
+  const rows: ThresholdRow[] = [];
+  for (let t = 50; t <= 95; t += 5) {
+    const passAdds = points.filter((p) => p.y === 1 && p.s >= t).length / adds;
+    const passSkips = points.filter((p) => p.y === 0 && p.s >= t).length / skips;
+    rows.push({ t, precision: passAdds + passSkips > 0 ? passAdds / (passAdds + passSkips) : 1, recall: passAdds });
+  }
+  return rows;
 }
 
 /** Stratified k-fold: held-out predictions calibrate the final model and measure its AUC. */
@@ -216,12 +242,14 @@ export function train(rows: Example[]): TrainedModel | null {
     const lr = trainLr(trainRows);
     for (const r of test) heldOut.push({ x: rawLogit(lr, r.keys), y: r.y });
   }
+  const platt = fitPlatt(heldOut);
   return {
     lr: trainLr(rows),
-    platt: fitPlatt(heldOut),
+    platt,
     auc: auc(heldOut.map((p) => ({ s: p.x, y: p.y }))),
     adds: adds.length,
     skips: skips.length,
+    thresholds: thresholdTable(heldOut.map((p) => ({ s: Math.round(100 * sigmoid(platt.a * p.x + platt.c)), y: p.y }))),
   };
 }
 
@@ -249,6 +277,8 @@ export interface PreferenceStatus {
   adds: number;
   skips: number;
   auc?: number;
+  thresholds?: ThresholdRow[];
+  autoAddMinScore: number | null;
   error?: string;
 }
 
@@ -339,12 +369,28 @@ export class PreferenceScorer {
 
   async status(): Promise<PreferenceStatus> {
     const enabled = !!this.cfg.preferenceScoring;
-    if (!enabled) return { enabled, state: "off", ...this.counts };
-    if (!isWhisparrConfigured(this.cfg)) return { enabled, state: "unavailable", adds: 0, skips: 0, error: "Whisparr is not configured" };
+    const autoAddMinScore = this.cfg.autoAddMinScore ?? null;
+    if (!enabled) return { enabled, state: "off", ...this.counts, autoAddMinScore };
+    if (!isWhisparrConfigured(this.cfg)) return { enabled, state: "unavailable", adds: 0, skips: 0, autoAddMinScore, error: "Whisparr is not configured" };
     await this.refresh();
-    if (this.error && !this.model) return { enabled, state: "unavailable", ...this.counts, error: this.error };
-    if (!this.model) return { enabled, state: this.training ? "training" : "not-enough-data", ...this.counts };
-    return { enabled, state: "ready", ...this.counts, auc: Math.round(this.model.auc * 100) / 100 };
+    if (this.error && !this.model) return { enabled, state: "unavailable", ...this.counts, autoAddMinScore, error: this.error };
+    if (!this.model) return { enabled, state: this.training ? "training" : "not-enough-data", ...this.counts, autoAddMinScore };
+    return { enabled, state: "ready", ...this.counts, auc: Math.round(this.model.auc * 100) / 100, thresholds: this.model.thresholds, autoAddMinScore };
+  }
+
+  /** Why the auto-add gate can't be used right now, or null when it can. */
+  async gateUnavailableReason(): Promise<string | null> {
+    if (this.cfg.autoAddMinScore == null) return "no threshold set";
+    const st = await this.status();
+    if (st.state !== "ready") return `preference scorer is ${st.state}`;
+    if ((st.auc ?? 0) < GATE_MIN_AUC) return `model AUC ${st.auc?.toFixed(2)} < ${GATE_MIN_AUC}`;
+    return null;
+  }
+
+  /** Score for one scene with the current model; null without a model or known features. */
+  async score(scene: Pick<Scene, "studio" | "performers" | "tags">): Promise<{ score: number; reasons: string[] } | null> {
+    await this.refresh();
+    return this.model ? scoreFeatures(this.model, sceneFeatures(scene)) : null;
   }
 
   /** Returns copies with `preference` set; never mutates scenes held in feed caches. */
@@ -391,7 +437,15 @@ function demo(): void {
   assert.equal(labelMovie({ tags: [], monitored: true, hasFile: false }, skip, auto), 1);
   assert.equal(labelMovie({ tags: [], monitored: false, hasFile: true }, skip, auto), 1);
   assert.equal(labelMovie({ tags: [], monitored: false, hasFile: false }, skip, auto), null);
-  assert.equal(labelMovie({ tags: [auto], monitored: true, hasFile: false }, skip, auto), null);
+  assert.equal(labelMovie({ tags: [auto], monitored: true, hasFile: false }, skip, auto), null, "a kept auto-add isn't the user's decision");
+  assert.equal(labelMovie({ tags: [auto], monitored: false, hasFile: false }, skip, auto), 0, "an auto-add the user unmonitored is a skip");
+
+  const t = model.thresholds;
+  assert.equal(t.length, 10);
+  for (let i = 1; i < t.length; i++) {
+    assert.ok(t[i].recall <= t[i - 1].recall, "recall falls as the threshold rises");
+  }
+  assert.ok(t[t.length - 1].precision >= t[0].precision, "a high threshold is at least as precise as a low one");
 
   assert.equal(auc([{ s: 1, y: 1 }, { s: 0, y: 0 }]), 1);
   assert.equal(auc([{ s: 0, y: 1 }, { s: 0, y: 0 }]), 0.5);
