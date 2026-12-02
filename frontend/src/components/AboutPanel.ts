@@ -7,23 +7,30 @@ function el(tag: string, className: string, text?: string): HTMLElement {
   return e;
 }
 
+/** Each release is one block that never splits, so on desktop the notes flow into columns. */
 export function renderChangelog(markdown: string): HTMLElement {
-  const wrap = el("div", "flex flex-col gap-4");
+  const wrap = el("div", "xl:columns-2 2xl:columns-3 gap-x-10");
+  let block: HTMLElement | null = null;
   let list: HTMLElement | null = null;
+  const current = () => {
+    block ??= wrap.appendChild(el("div", "flex flex-col gap-2 pb-5 break-inside-avoid"));
+    return block;
+  };
   for (const line of markdown.split("\n")) {
     const release = /^## \[(.+?)\](?: - (.+))?$/.exec(line);
     if (release) {
-      const head = el("div", "flex items-baseline gap-2 pt-1");
+      block = null;
+      const head = el("div", "flex items-baseline gap-2");
       head.append(
         el("h4", "m-0 text-sm font-semibold", release[1] === "Unreleased" ? "Unreleased" : `v${release[1]}`),
         el("span", "text-xs text-text-faint", release[2] ?? ""),
       );
-      wrap.appendChild(head);
+      current().appendChild(head);
       list = null;
     } else if (line.startsWith("### ")) {
-      wrap.appendChild(el("div", "text-[11px] font-medium uppercase tracking-wider text-text-faint", line.slice(4)));
+      current().appendChild(el("div", "text-[11px] font-medium uppercase tracking-wider text-text-faint", line.slice(4)));
       list = el("ul", "m-0 pl-5 list-disc text-sm text-muted flex flex-col gap-1");
-      wrap.appendChild(list);
+      current().appendChild(list);
     } else if (line.startsWith("- ") && list) {
       list.appendChild(el("li", "", line.slice(2)));
     }

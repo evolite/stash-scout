@@ -3,7 +3,8 @@ import { iconClose } from "../icons.js";
 
 export async function renderExcludeTagsPanel(): Promise<HTMLElement> {
   const wrap = document.createElement("div");
-  wrap.className = "flex flex-col gap-2";
+  // Excluded tags and suggestions side by side on desktop, stacked below that.
+  wrap.className = "grid gap-x-10 gap-y-2 xl:grid-cols-2 items-start";
 
   const chips = document.createElement("div");
   chips.className = "flex gap-2 items-center mb-2 flex-wrap";
@@ -68,7 +69,7 @@ export async function renderExcludeTagsPanel(): Promise<HTMLElement> {
   });
 
   const suggestions = document.createElement("div");
-  suggestions.className = "flex flex-col gap-2 border-t border-line pt-3";
+  suggestions.className = "flex flex-col gap-2 border-t border-line pt-3 xl:border-t-0 xl:pt-0 xl:border-l xl:pl-10";
   wrap.appendChild(suggestions);
 
   function smallButton(label: string, primary: boolean, onClick: () => Promise<void>): HTMLButtonElement {

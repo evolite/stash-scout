@@ -156,12 +156,14 @@ export function renderSettingsView(): HTMLElement {
     const nav = document.createElement("nav");
     nav.className = "w-52 shrink-0 flex flex-col gap-4 sticky top-4";
     const content = document.createElement("div");
-    content.className = "flex-1 min-w-0 max-w-xl flex flex-col gap-4";
+    content.className = "flex-1 min-w-0 flex flex-col gap-4";
     container.append(nav, content);
 
     const pages: SettingsPage[] = [];
+    /** Forms stay a readable width; `wide` pages (charts, long lists) lay out in columns on desktop. */
+    const WIDE_PAGES = new Set(["preference", "exclude", "about"]);
     function addPage(group: string, id: string, label: string, el: HTMLElement, saves: boolean) {
-      el.classList.add("bg-surface", "border", "border-line", "rounded-lg");
+      el.classList.add("bg-surface", "border", "border-line", "rounded-lg", "w-full", WIDE_PAGES.has(id) ? "max-w-7xl" : "max-w-2xl");
       pages.push({ id, group, label, el, saves });
       content.appendChild(el);
     }
@@ -458,7 +460,7 @@ export function renderSettingsView(): HTMLElement {
     void renderExcludeTagsPanel().then((p) => excludePanel.appendChild(p));
 
     const saveBar = document.createElement("div");
-    saveBar.className = "flex items-center justify-between gap-2";
+    saveBar.className = "flex items-center justify-between gap-2 w-full max-w-2xl";
     const bottomNote = document.createElement("span");
     bottomNote.className = "text-xs text-muted";
     const saveBtn = document.createElement("button");

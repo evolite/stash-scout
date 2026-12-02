@@ -421,9 +421,17 @@ export function renderPreferencePanel(initial: Promise<PreferenceStatus>): HTMLE
   panel.appendChild(el("p", "m-0 text-xs text-muted", "Scores every scene 0–100 on how likely you are to add it rather than skip it. Needs Whisparr and local Stash."));
   const show = toggle("Show preference scores", "A score chip on every scene card.");
   const status = el("p", "m-0 text-xs text-muted", "Loading…");
-  const body = el("div", "flex flex-col gap-3");
+  // One column on narrow screens; on desktop what it learned sits beside how well it does and the gate.
+  const learned = el("div", "flex flex-col gap-3");
+  const well = el("div", "flex flex-col gap-3");
   const gate = renderAutoAddGate();
-  panel.append(show.row, status, howItWorks(), body, gate.el);
+  const left = el("div", "flex flex-col gap-3 min-w-0");
+  left.append(howItWorks(), learned);
+  const right = el("div", "flex flex-col gap-3 min-w-0");
+  right.append(well, gate.el);
+  const columns = el("div", "grid gap-x-10 gap-y-3 xl:grid-cols-2 items-start");
+  columns.append(left, right);
+  panel.append(show.row, status, columns);
 
   let poll: ReturnType<typeof setTimeout> | undefined;
   const render = (st: PreferenceStatus) => {
@@ -432,12 +440,13 @@ export function renderPreferencePanel(initial: Promise<PreferenceStatus>): HTMLE
     const text = stateText(st);
     status.textContent = text ?? "";
     status.hidden = text === null;
-    body.replaceChildren();
+    learned.replaceChildren();
+    well.replaceChildren();
     if (st.state === "ready") {
-      body.append(learnedFrom(st));
+      learned.append(learnedFrom(st));
       const weights = listensTo(st);
-      if (weights) body.append(weights);
-      body.append(howWell(st));
+      if (weights) learned.append(weights);
+      well.append(howWell(st));
     }
     gate.show(st);
     clearTimeout(poll);
