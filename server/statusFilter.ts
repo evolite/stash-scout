@@ -58,14 +58,44 @@ function orientationHidden(scene: Scene, hide: Orientation[]): boolean {
   return o !== null && hide.includes(o);
 }
 
+type FilterOpts = { requireUnadded?: boolean; maxDurationSeconds?: number; excludeIds?: Set<string>; hide?: Orientation[]; bypassCache?: boolean; rank?: RankOption };
+type RawFetch = (rawPage: number, perPage: number) => Promise<{ scenes: Scene[]; approximateCount?: boolean }>;
+
+function shown(scene: Scene, kind: string | undefined, opts: FilterOpts): boolean {
+  if (kind && ALREADY_ADDED_KINDS.has(kind)) return false;
+  if (opts.maxDurationSeconds && (!scene.duration || scene.duration > opts.maxDurationSeconds)) return false;
+  return !orientationHidden(scene, opts.hide ?? []);
+}
+
+/** Reads one raw page into the cursor. Returns false when the source can't say whether more follow. */
+async function crawlOnce(
+  entry: Cursor,
+  fetchRawPage: RawFetch,
+  cfg: AppConfig,
+  clients: { localStash: LocalStashClient; whisparr: WhisparrClient },
+  opts: FilterOpts,
+): Promise<boolean> {
+  const raw = await fetchRawPage(entry.rawPage, RAW_PAGE_SIZE);
+  const fresh = raw.scenes.filter((s) => !entry.seen.has(s.id));
+  fresh.forEach((s) => entry.seen.add(s.id));
+  const statuses = opts.requireUnadded ? await Promise.all(fresh.map((s) => getSceneStatus(cfg, s.id, clients))) : null;
+  fresh.forEach((scene, i) => {
+    if (shown(scene, statuses?.[i].kind, opts)) entry.visible.push(scene);
+  });
+  if (raw.scenes.length === RAW_PAGE_SIZE) entry.rawPage++;
+  else if (raw.approximateCount) return false;
+  else entry.exhausted = true;
+  return true;
+}
+
 export async function fetchFilteredPage(
   cfg: AppConfig,
   clients: { localStash: LocalStashClient; whisparr: WhisparrClient },
-  fetchRawPage: (rawPage: number, perPage: number) => Promise<{ scenes: Scene[]; approximateCount?: boolean }>,
+  fetchRawPage: RawFetch,
   page: number,
   perPage: number,
   cacheKey: string,
-  opts: { requireUnadded?: boolean; maxDurationSeconds?: number; excludeIds?: Set<string>; hide?: Orientation[]; bypassCache?: boolean; rank?: RankOption } = {},
+  opts: FilterOpts = {},
 ): Promise<{ count: number; scenes: Scene[]; approximateCount: boolean }> {
   const skip = (page - 1) * perPage;
   const rank = opts.rank;
@@ -83,21 +113,7 @@ export async function fetchFilteredPage(
   const wanted = rank ? rank.limit : skip + perPage;
   const budget = rank ? RANK_SCAN_BUDGET : SCAN_BUDGET;
   for (let round = 0; round < budget && !entry.exhausted && visible().length < wanted; round++) {
-    const raw = await fetchRawPage(entry.rawPage, RAW_PAGE_SIZE);
-    const fresh = raw.scenes.filter((s) => !entry!.seen.has(s.id));
-    fresh.forEach((s) => entry!.seen.add(s.id));
-    const statuses = opts.requireUnadded
-      ? await Promise.all(fresh.map((s) => getSceneStatus(cfg, s.id, clients)))
-      : null;
-    fresh.forEach((scene, i) => {
-      if (statuses && ALREADY_ADDED_KINDS.has(statuses[i].kind)) return;
-      if (opts.maxDurationSeconds && (!scene.duration || scene.duration > opts.maxDurationSeconds)) return;
-      if (orientationHidden(scene, opts.hide ?? [])) return;
-      entry!.visible.push(scene);
-    });
-    if (raw.scenes.length === RAW_PAGE_SIZE) entry.rawPage++;
-    else if (raw.approximateCount) break;
-    else entry.exhausted = true;
+    if (!(await crawlOnce(entry, fetchRawPage, cfg, clients, opts))) break;
   }
 
   if (rank) {
@@ -123,11 +139,11 @@ async function demo(): Promise<void> {
   // 100 scenes over three raw pages; the higher the number, the better the score.
   const all = Array.from({ length: 100 }, (_, i) => scene(i));
   let requests = 0;
-  const fetchRaw = async (rawPage: number, pp: number) => {
+  const fetchRaw = (rawPage: number, pp: number) => {
     requests++;
-    return { scenes: all.slice((rawPage - 1) * pp, rawPage * pp) };
+    return Promise.resolve({ scenes: all.slice((rawPage - 1) * pp, rawPage * pp) });
   };
-  const order = async (scenes: Scene[]) => [...scenes].sort((a, b) => Number(b.title) - Number(a.title));
+  const order = (scenes: Scene[]) => Promise.resolve([...scenes].sort((a, b) => Number(b.title) - Number(a.title)));
   const rank: RankOption = { limit: 60, order };
 
   const p1 = await fetchFilteredPage(cfg, clients, fetchRaw, 1, 10, "t", { rank });
@@ -139,7 +155,7 @@ async function demo(): Promise<void> {
   assert.equal(requests, 2, "later pages come from the ranked list");
 
   let ready = false;
-  const notYet: RankOption = { limit: 30, order: async (scenes) => (ready ? order(scenes) : null) };
+  const notYet: RankOption = { limit: 30, order: (scenes) => (ready ? order(scenes) : Promise.resolve(null)) };
   const u = await fetchFilteredPage(cfg, clients, fetchRaw, 1, 5, "u", { rank: notYet });
   assert.equal(u.scenes[0].id, "s0", "without a model the list keeps StashDB's order");
   ready = true;
