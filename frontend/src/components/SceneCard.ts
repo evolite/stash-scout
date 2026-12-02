@@ -177,13 +177,13 @@ function hoverButton(title: string, icon: SVGSVGElement, variant: "add" | "skip"
 function removeButton(s: Scene, status: SceneStatus, onStatusChange: () => void, onRemove: () => Restore | void): HTMLButtonElement | undefined {
   if (status.kind === "monitored") {
     return hoverButton("Unmonitor", iconMinus(), "skip", async () => {
-      await api.setMonitored(status.movieId, false);
+      await api.setMonitored(status.movieId, false, s.preference?.score);
       onStatusChange();
     });
   }
   if ((status.kind === "not-added" && status.whisparrConfigured) || status.kind === "previously-added") {
     return hoverButton("Skip — permanently dismiss this scene", iconMinus(), "skip", async () => {
-      await api.ignoreScene(s.id);
+      await api.ignoreScene(s.id, s.preference?.score);
       rememberSkip(s.id, onRemove());
     });
   }
@@ -194,13 +194,13 @@ function removeButton(s: Scene, status: SceneStatus, onStatusChange: () => void,
 function addButton(s: Scene, status: SceneStatus, afterAdd: () => void): HTMLButtonElement | undefined {
   if ((status.kind === "not-added" && status.whisparrConfigured) || status.kind === "skipped") {
     return hoverButton(status.kind === "skipped" ? "Un-skip and add" : "Add Scene", iconPlus(), "add", async () => {
-      await api.addToWhisparr(s.id);
+      await api.addToWhisparr(s.id, s.preference?.score);
       afterAdd();
     });
   }
   if (status.kind === "previously-added") {
     return hoverButton("Re-enable monitoring", iconPlus(), "add", async () => {
-      await api.setMonitored(status.movieId, true);
+      await api.setMonitored(status.movieId, true, s.preference?.score);
       afterAdd();
     });
   }

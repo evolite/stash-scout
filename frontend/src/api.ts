@@ -11,6 +11,10 @@ export interface PreferenceStatus {
   auc?: number;
   ratingCorrelation?: number;
   recentAuc?: number;
+  recentInApp?: boolean;
+  inApp: number;
+  liveAuc?: number;
+  liveDecisions: number;
   thresholds?: { t: number; precision: number; recall: number }[];
   autoAddMinScore: number | null;
   sortPages: boolean;
@@ -191,12 +195,18 @@ export const api = {
     ids.length ? req<{ id: string; name: string }[]>(`/api/studios/byIds?ids=${ids.join(",")}`) : Promise.resolve([]),
   sceneStatuses: (ids: string[]) =>
     req<Record<string, SceneStatus>>(`/api/scenes/status?ids=${ids.join(",")}`),
-  addToWhisparr: (stashId: string) => req(`/api/whisparr/scenes/${stashId}`, { method: "POST" }),
-  setMonitored: (movieId: number, monitored: boolean) =>
+  /** `score` is the preference score the card showed, kept with the decision to measure the scorer. */
+  addToWhisparr: (stashId: string, score?: number) =>
+    req(`/api/whisparr/scenes/${stashId}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ score }),
+    }),
+  setMonitored: (movieId: number, monitored: boolean, score?: number) =>
     req(`/api/whisparr/scenes/${movieId}/monitor`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ monitored }),
+      body: JSON.stringify({ monitored, score }),
     }),
   listFilters: () => cachedGet<SavedFilter[]>(`/api/filters`),
   reorderFilters: (ids: string[]) =>
@@ -268,11 +278,11 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ filter }),
     }),
-  ignoreScene: (id: string) =>
+  ignoreScene: (id: string, score?: number) =>
     req(`/api/ignored-scenes`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id }),
+      body: JSON.stringify({ id, score }),
     }),
   undoLastSkip: () => req<{ id: string | null }>(`/api/ignored-scenes/latest`, { method: "DELETE" }),
   authStatus: () => req<{ mode: "off" | "local" | "oidc"; loggedIn: boolean }>(`/api/auth/status`),

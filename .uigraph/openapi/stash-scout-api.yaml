@@ -155,6 +155,8 @@ paths:
       operationId: addSceneToWhisparr
       summary: Add a StashDB scene to Whisparr (monitored, search on add)
       parameters: [{ name: stashId, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { score: { type: integer, minimum: 0, maximum: 100, description: Preference score the card showed; kept in the decision log } } } } }
       responses:
         "200": { description: Whisparr movie created }
         "400": { description: Whisparr not configured }
@@ -165,7 +167,7 @@ paths:
       summary: Toggle monitoring of a Whisparr movie
       parameters: [{ name: movieId, in: path, required: true, schema: { type: integer } }]
       requestBody:
-        content: { application/json: { schema: { type: object, properties: { monitored: { type: boolean } } } } }
+        content: { application/json: { schema: { type: object, properties: { monitored: { type: boolean }, score: { type: integer, minimum: 0, maximum: 100, description: Preference score the card showed; kept in the decision log } } } } }
       responses:
         "200": { description: Updated movie }
         "400": { description: Whisparr not configured }
@@ -241,7 +243,7 @@ paths:
       operationId: ignoreScene
       summary: Skip a scene so it stops appearing; stored in Whisparr as an unmonitored entry tagged scout-skip
       requestBody:
-        content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: string } } } } }
+        content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: string }, score: { type: integer, minimum: 0, maximum: 100, description: Preference score the card showed; kept in the decision log } } } } }
       responses: { "204": { description: Ignored }, "400": { description: Whisparr not configured }, "502": { description: Whisparr request failed } }
   /api/ignored-scenes/latest:
     delete:
@@ -431,6 +433,10 @@ components:
         auc: { type: number, description: Held-out accuracy (area under ROC) }
         ratingCorrelation: { type: number, description: Held-out rank correlation of score with local Stash rating among rated adds }
         recentAuc: { type: number, description: AUC on the newest 20% of decisions of a model trained only on the older ones }
+        recentInApp: { type: boolean, description: recentAuc was tested on decisions made in the app rather than all dated ones }
+        inApp: { type: integer, description: Of the adds and skips, ones made in the app (in the decision log) }
+        liveAuc: { type: number, description: AUC of the scores shown when the latest decisions were made, against each scene's current decision }
+        liveDecisions: { type: integer, description: Decisions behind liveAuc }
         thresholds: { type: array, items: { type: object, properties: { t: { type: integer }, precision: { type: number }, recall: { type: number } } }, description: Held-out precision and recall per auto-add threshold }
         autoAddMinScore: { type: integer, nullable: true }
         sortPages: { type: boolean, description: Each page of scenes is reordered by score, highest first }

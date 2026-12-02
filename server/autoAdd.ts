@@ -6,6 +6,8 @@ import type { WhisparrClient } from "./whisparrClient.js";
 import type { PreferenceScorer } from "./preferenceScorer.js";
 import type { Scene } from "../shared/types.js";
 import { getSubscribedFeed } from "./subscribedFeed.js";
+import { db } from "./db.js";
+import { logDecision } from "./decisionLog.js";
 
 const TICK_INTERVAL_MS = 60 * 60_000;
 const FIRST_TICK_DELAY_MS = 60_000;
@@ -73,6 +75,7 @@ export function startAutoAdd(cfg: AppConfig, deps: AutoAddDeps): void {
         if ((failures.get(scene.id) ?? 0) >= MAX_FAILURES) continue;
         try {
           await deps.whisparr.addScene(scene.id, { auto: true }); // NOSONAR
+          logDecision(db, { stashId: scene.id, decision: "auto-add", score, model: deps.scorer.modelId() });
           const scored = score === null ? "" : ` (score ${score})`;
           console.log(`auto-monitor: "${scene.title ?? scene.id}"${scored} → Whisparr`);
         } catch (err) {

@@ -7,6 +7,7 @@ import { isLocalStashConfigured, isWhisparrConfigured } from "./config.js";
 import type { LocalStashClient, Opinion } from "./localStashClient.js";
 import { AUTO_TAG_LABEL, SKIP_TAG_LABEL, type WhisparrClient, type WhisparrScene } from "./whisparrClient.js";
 import type { Scene, ScenePreference, ScoreFactor } from "../shared/types.js";
+import type { LoggedScore } from "./decisionLog.js";
 
 /**
  * Predicts how likely a scene is to be added rather than skipped, as a 0-100 score.
@@ -37,13 +38,15 @@ interface Feature {
 
 type Input = Pick<Feature, "k" | "g" | "r" | "favorite">;
 
-interface Example {
+export interface Example {
   feats: Input[];
   y: 0 | 1;
   /** Local Stash rating (0-100) of a kept scene; adds only. */
   rating?: number;
   /** When the decision was made (ISO date), for testing on the newest decisions. */
   at?: string;
+  /** Made in the app (in the decision log), not imported from an existing library. */
+  inApp?: boolean;
 }
 
 /** Ratings and favourites by StashDB id, ratings already ranked against the user's others. */
@@ -70,11 +73,16 @@ function toOpinions(raw: Map<string, Opinion>): Opinions["performers"] {
   return new Map([...raw].map(([id, o]) => [id, { r: r.get(id), rating: o.rating ?? undefined, favorite: o.favorite }]));
 }
 
+function hashOf(h: number, text: string): number {
+  for (const ch of text) h = (Math.imul(h, 31) + ch.codePointAt(0)!) | 0;
+  return h;
+}
+
 /** Changes when any rating or favourite does, so the scorer knows to retrain. */
 function opinionsVersion(raw: { performers: Map<string, Opinion>; studios: Map<string, Opinion> }): string {
   let h = 0;
   for (const m of [raw.performers, raw.studios]) {
-    for (const [id, o] of m) for (const ch of `${id}${o.rating}${o.favorite ? 1 : 0}`) h = (Math.imul(h, 31) + ch.codePointAt(0)!) | 0;
+    for (const [id, o] of m) h = hashOf(h, `${id}${o.rating}${o.favorite ? 1 : 0}`);
   }
   return `${raw.performers.size}:${raw.studios.size}:${h}`;
 }
@@ -397,6 +405,8 @@ interface TrainedModel extends Level2 {
   ratingCorrelation?: number;
   /** AUC on the newest decisions of a model trained only on the older ones; absent with too few dated decisions. */
   recentAuc?: number;
+  /** Whether recentAuc was tested on decisions made in the app rather than on all dated ones. */
+  recentInApp?: boolean;
 }
 
 const MIN_RATED_FOR_CORRELATION = 20;
@@ -407,17 +417,42 @@ const MIN_RECENT_PER_LABEL = 10;
 /**
  * How well a model trained on older decisions predicts the newest ones: what the feed and auto-add
  * actually rely on. Unlike shuffled folds it can't learn from decisions made after the ones it's scored on.
+ * Tested on the newest decisions made in the app when there are enough: imported library adds and
+ * feed skips differ in ways that have nothing to do with taste, which flatters the model.
  */
-function recentAuc(rows: Example[]): number | undefined {
+function recentAuc(rows: Example[]): { auc: number; inApp: boolean } | undefined {
   const dated = rows.filter((r) => r.at).sort((a, b) => a.at!.localeCompare(b.at!));
-  const cut = Math.floor(dated.length * (1 - RECENT_SHARE));
-  const older = dated.slice(0, cut);
-  const newer = dated.slice(cut);
   const count = (rs: Example[], y: 0 | 1) => rs.filter((r) => r.y === y).length;
-  if (count(newer, 1) < MIN_RECENT_PER_LABEL || count(newer, 0) < MIN_RECENT_PER_LABEL) return undefined;
-  if (count(older, 1) < MIN_PER_LABEL || count(older, 0) < MIN_PER_LABEL) return undefined;
-  const m = fitLevels(older);
-  return auc(newer.map((r) => ({ s: logitOf(m, r.feats), y: r.y })));
+  const tryPool = (pool: Example[]): number | undefined => {
+    const newer = pool.slice(Math.floor(pool.length * (1 - RECENT_SHARE)));
+    if (newer.length === 0 || count(newer, 1) < MIN_RECENT_PER_LABEL || count(newer, 0) < MIN_RECENT_PER_LABEL) return undefined;
+    const testSet = new Set(newer);
+    const cutAt = newer[0].at!;
+    const older = dated.filter((r) => !testSet.has(r) && r.at! < cutAt);
+    if (count(older, 1) < MIN_PER_LABEL || count(older, 0) < MIN_PER_LABEL) return undefined;
+    const m = fitLevels(older);
+    return auc(newer.map((r) => ({ s: logitOf(m, r.feats), y: r.y })));
+  };
+  const inApp = tryPool(dated.filter((r) => r.inApp));
+  if (inApp !== undefined) return { auc: inApp, inApp: true };
+  const any = tryPool(dated);
+  return any === undefined ? undefined : { auc: any, inApp: false };
+}
+
+const MIN_LIVE_PER_LABEL = 10;
+
+/**
+ * AUC of the scores the user actually saw, against what each scene's decision is now (an add removed
+ * later counts as a skip): the most honest measure, since no model saw these decisions coming.
+ */
+function liveAuc(logged: LoggedScore[], labels: Map<string, 0 | 1>): { auc?: number; n: number } {
+  const points = logged.flatMap((l) => {
+    const y = labels.get(l.stashId);
+    return y === undefined ? [] : [{ s: l.score, y }];
+  });
+  const adds = points.filter((p) => p.y === 1).length;
+  const ok = adds >= MIN_LIVE_PER_LABEL && points.length - adds >= MIN_LIVE_PER_LABEL;
+  return { auc: ok ? auc(points) : undefined, n: points.length };
 }
 
 const GATE_MIN_AUC = 0.75;
@@ -465,6 +500,11 @@ function countEvidence(rows: Example[], w: Map<string, number>): Map<string, [nu
   return evidence;
 }
 
+function recentFields(rows: Example[]): Pick<TrainedModel, "recentAuc" | "recentInApp"> {
+  const recent = recentAuc(rows);
+  return recent ? { recentAuc: recent.auc, recentInApp: recent.inApp } : {};
+}
+
 /** Stratified k-fold: held-out predictions calibrate the final model and measure its AUC. */
 export function train(rows: Example[]): TrainedModel | null {
   const adds = rows.filter((r) => r.y === 1);
@@ -485,7 +525,7 @@ export function train(rows: Example[]): TrainedModel | null {
       ratedHeldOut.length >= MIN_RATED_FOR_CORRELATION
         ? spearman(ratedHeldOut.map((p) => p.x), ratedHeldOut.map((p) => p.rating))
         : undefined,
-    recentAuc: recentAuc(rows),
+    ...recentFields(rows),
   };
 }
 
@@ -558,27 +598,55 @@ function scoreFeatures(model: TrainedModel, features: Feature[]): ScenePreferenc
   };
 }
 
+/** When decisions were made, which the scorer reads from the app's own records. */
+export interface DecisionHistory {
+  /** Skips by StashDB id, including ones made before the decision log existed. */
+  skipDates: Map<string, string>;
+  /** Each scene's current decision made in the app, by StashDB id. */
+  decisionDates: Map<string, string>;
+  /** Scores shown when recent decisions were made. */
+  scores: LoggedScore[];
+}
+
+const NO_HISTORY: DecisionHistory = { skipDates: new Map(), decisionDates: new Map(), scores: [] };
+
 /** One training example per decision in Whisparr, and a signature that changes whenever any of them does. */
 function decisionRows(
   movies: WhisparrScene[],
   tags: { skipTag: number | null; autoTag: number | null },
   local: LocalData,
-  skipped: Map<string, string>,
-): { rows: Example[]; signature: string; removed: number } {
+  history: DecisionHistory,
+): { rows: Example[]; signature: string; removed: number; labels: Map<string, 0 | 1> } {
   const rows: Example[] = [];
   const signature: string[] = [];
+  const labels = new Map<string, 0 | 1>();
   let removed = 0;
   for (const m of movies) {
     const y = labelMovie(m, tags.skipTag, tags.autoTag);
     if (y === null) continue;
     if (y === 0 && isRemovedAdd(m, tags.skipTag, tags.autoTag)) removed++;
     const id = m.stashId ?? m.foreignId;
+    if (id) labels.set(id, y);
     const rating = y === 1 && id ? local.sceneRatings.get(id) : undefined;
-    const at = (y === 0 && id ? skipped.get(id) : undefined) ?? m.added;
-    rows.push({ feats: movieFeatures(m, local.opinions).map(({ k, g, r, favorite }) => ({ k, g, r, favorite })), y, rating, at });
-    signature.push(`${m.id}:${y}:${rating ?? ""}`);
+    const logged = id ? history.decisionDates.get(id) : undefined;
+    const at = logged ?? (y === 0 && id ? history.skipDates.get(id) : undefined) ?? m.added;
+    rows.push({ feats: movieFeatures(m, local.opinions).map(({ k, g, r, favorite }) => ({ k, g, r, favorite })), y, rating, at, inApp: logged !== undefined });
+    signature.push(`${m.id}:${y}:${rating ?? ""}:${logged ?? ""}`);
   }
-  return { rows, signature: signature.join(","), removed };
+  return { rows, signature: signature.join(","), removed, labels };
+}
+
+/** The decisions the scorer would train on right now, for `scripts/scorer-eval.ts`. */
+export async function collectRows(whisparr: WhisparrClient, localStash: LocalStashClient, history: DecisionHistory = NO_HISTORY): Promise<Example[]> {
+  const [movies, skipTag, autoTag, sceneRatings, raw] = await Promise.all([
+    whisparr.getMovies(),
+    whisparr.findTagId(SKIP_TAG_LABEL),
+    whisparr.findTagId(AUTO_TAG_LABEL),
+    localStash.getRatings(),
+    localStash.getOpinions(),
+  ]);
+  const local: LocalData = { at: Date.now(), sceneRatings, opinions: { performers: toOpinions(raw.performers), studios: toOpinions(raw.studios) }, version: opinionsVersion(raw) };
+  return decisionRows(movies, { skipTag, autoTag }, local, history).rows;
 }
 
 export interface PreferenceStatus {
@@ -596,6 +664,14 @@ export interface PreferenceStatus {
   ratingCorrelation?: number;
   /** AUC on the newest 20% of decisions, trained only on the older ones. */
   recentAuc?: number;
+  /** Whether recentAuc was measured on decisions made in the app. */
+  recentInApp?: boolean;
+  /** Decisions made in the app, of all the adds and skips. */
+  inApp: number;
+  /** AUC of the scores shown when the latest decisions were made; absent with too few. */
+  liveAuc?: number;
+  /** Decisions behind liveAuc. */
+  liveDecisions: number;
   thresholds?: ThresholdRow[];
   autoAddMinScore: number | null;
   sortPages: boolean;
@@ -608,7 +684,8 @@ export class PreferenceScorer {
   private wanted = "";
   private training: Promise<void> | null = null;
   private worker?: Worker;
-  private counts = { adds: 0, skips: 0, removed: 0, rated: 0, opinions: { performers: 0, studios: 0 } };
+  private counts = { adds: 0, skips: 0, removed: 0, rated: 0, inApp: 0, opinions: { performers: 0, studios: 0 } };
+  private live: { auc?: number; n: number } = { n: 0 };
   private error?: string;
   private local: LocalData | null = null;
   private localLoading: Promise<void> | null = null;
@@ -620,8 +697,8 @@ export class PreferenceScorer {
     private readonly cfg: AppConfig,
     private readonly whisparr: WhisparrClient,
     private readonly localStash: LocalStashClient,
-    /** When each skip was made, by StashDB id (Whisparr's own date is the migration's for migrated skips). */
-    private readonly skipDates: () => Map<string, string> = () => new Map(),
+    /** When decisions were made and what they scored (Whisparr's own date is the migration's for migrated skips). */
+    private readonly history: () => DecisionHistory = () => NO_HISTORY,
   ) {}
 
   /** What the scorer needs and doesn't have: it learns from decisions in Whisparr and opinions in local Stash. */
@@ -676,7 +753,9 @@ export class PreferenceScorer {
         this.currentLocal(),
       ]);
       this.opinions = local.opinions;
-      const { rows, signature, removed } = decisionRows(movies, { skipTag, autoTag }, local, this.skipDates());
+      const history = this.history();
+      const { rows, signature, removed, labels } = decisionRows(movies, { skipTag, autoTag }, local, history);
+      this.live = liveAuc(history.scores, labels);
       this.error = undefined;
       this.wanted = `opinions:${local.version},${signature}`;
       if (this.wanted !== this.trainedOn && !this.training) this.training = this.trainLoop(rows, removed);
@@ -698,6 +777,7 @@ export class PreferenceScorer {
         skips: rows.filter((r) => r.y === 0).length,
         removed,
         rated: rows.filter((r) => r.rating !== undefined).length,
+        inApp: rows.filter((r) => r.inApp).length,
         opinions: { performers: this.opinions.performers.size, studios: this.opinions.studios.size },
       };
     } catch (err) {
@@ -741,13 +821,21 @@ export class PreferenceScorer {
     const enabled = !!this.cfg.preferenceScoring;
     const autoAddMinScore = this.cfg.autoAddMinScore ?? null;
     const sortPages = !!this.cfg.preferenceSortPages;
-    if (!enabled) return { enabled, state: "off", ...this.counts, autoAddMinScore, sortPages };
+    const live = { liveAuc: round2(this.live.auc), liveDecisions: this.live.n };
+    if (!enabled) return { enabled, state: "off", ...this.counts, ...live, autoAddMinScore, sortPages };
     const missing = this.missingConnection();
-    if (missing) return { enabled, state: "unavailable", adds: 0, skips: 0, removed: 0, rated: 0, opinions: { performers: 0, studios: 0 }, autoAddMinScore, sortPages, error: missing };
+    if (missing) return { enabled, state: "unavailable", adds: 0, skips: 0, removed: 0, rated: 0, inApp: 0, liveDecisions: 0, opinions: { performers: 0, studios: 0 }, autoAddMinScore, sortPages, error: missing };
     await this.refresh();
-    if (this.error && !this.model) return { enabled, state: "unavailable", ...this.counts, autoAddMinScore, sortPages, error: this.error };
-    if (!this.model) return { enabled, state: this.training ? "training" : "not-enough-data", ...this.counts, autoAddMinScore, sortPages };
-    return { enabled, state: "ready", ...this.counts, auc: Math.round(this.model.auc * 100) / 100, ratingCorrelation: round2(this.model.ratingCorrelation), recentAuc: round2(this.model.recentAuc), thresholds: this.model.thresholds, autoAddMinScore, sortPages };
+    const liveNow = { liveAuc: round2(this.live.auc), liveDecisions: this.live.n };
+    if (this.error && !this.model) return { enabled, state: "unavailable", ...this.counts, ...liveNow, autoAddMinScore, sortPages, error: this.error };
+    if (!this.model) return { enabled, state: this.training ? "training" : "not-enough-data", ...this.counts, ...liveNow, autoAddMinScore, sortPages };
+    const m = this.model;
+    return { enabled, state: "ready", ...this.counts, ...liveNow, auc: round2(m.auc), ratingCorrelation: round2(m.ratingCorrelation), recentAuc: round2(m.recentAuc), recentInApp: m.recentInApp, thresholds: m.thresholds, autoAddMinScore, sortPages };
+  }
+
+  /** Names the current model, so a logged score says which model gave it; null without one. */
+  modelId(): string | null {
+    return this.model ? (hashOf(0, this.trainedOn) >>> 0).toString(36) : null;
   }
 
   /** Why the auto-add gate can't be used right now, or null when it can. */
@@ -916,10 +1004,25 @@ function checkRecent(rows: Example[]): void {
   // The newest decisions are scored by a model that only saw the older ones.
   const day = (i: number) => new Date(Date.UTC(2026, 0, 1) + i * 86_400_000).toISOString();
   const dated = rows.map((r, i) => ({ ...r, at: day(i) }));
-  assert.ok((recentAuc(dated) ?? 0) > 0.7, `the same taste over time predicts the newest decisions, got ${recentAuc(dated)}`);
+  const recent = recentAuc(dated);
+  assert.ok((recent?.auc ?? 0) > 0.7, `the same taste over time predicts the newest decisions, got ${recent?.auc}`);
+  assert.equal(recent?.inApp, false, "no decisions made in the app: tested on all dated ones");
   const changed = dated.map((r, i) => (i >= dated.length * 0.8 && !r.feats.some((f) => f.k === "s:common") ? { ...r, y: (1 - r.y) as 0 | 1 } : r));
-  assert.ok((recentAuc(changed) ?? 1) < 0.5, `a change of taste shows up as a low recent AUC, got ${recentAuc(changed)}`);
+  assert.ok((recentAuc(changed)?.auc ?? 1) < 0.5, `a change of taste shows up as a low recent AUC, got ${recentAuc(changed)?.auc}`);
   assert.equal(recentAuc(rows), undefined, "undated decisions can't be split by time");
+
+  // In-app decisions are the test set once there are enough; here only they changed taste.
+  const inApp = dated.map((r, i) => (i >= dated.length * 0.2 ? { ...r, inApp: true, y: (i >= dated.length * 0.8 ? 1 - r.y : r.y) as 0 | 1 } : r));
+  const fromApp = recentAuc(inApp);
+  assert.equal(fromApp?.inApp, true, "enough in-app decisions: tested on them");
+  assert.ok((fromApp?.auc ?? 1) < 0.5, `tested on the newest in-app decisions, got ${fromApp?.auc}`);
+
+  const labels = new Map<string, 0 | 1>([...Array(30).keys()].map((i) => [`s${i}`, (i % 2) as 0 | 1]));
+  const seen = (flip: boolean) => [...labels].map(([stashId, y]) => ({ stashId, score: (y === 1) !== flip ? 80 : 20, at: "" }));
+  assert.equal(liveAuc(seen(false), labels).auc, 1, "scores shown match what was decided");
+  assert.equal(liveAuc(seen(true), labels).auc, 0);
+  assert.deepEqual(liveAuc(seen(false).slice(0, 15), labels), { auc: undefined, n: 15 }, "too few decisions per label");
+  assert.equal(liveAuc([{ stashId: "gone", score: 50, at: "" }], labels).n, 0, "scenes no longer decided don't count");
 
 }
 

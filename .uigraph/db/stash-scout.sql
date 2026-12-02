@@ -32,6 +32,17 @@ CREATE TABLE IF NOT EXISTS skip_log (
   skipped_at TEXT NOT NULL
 );
 
+-- Every add, skip, removal and undo made in the app, with the score shown at that moment, to measure the scorer on real decisions.
+CREATE TABLE IF NOT EXISTS decision_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  stash_id TEXT NOT NULL,
+  decision TEXT NOT NULL,
+  at TEXT NOT NULL,
+  score INTEGER,
+  model TEXT
+);
+CREATE INDEX IF NOT EXISTS decision_log_stash ON decision_log (stash_id, at);
+
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT

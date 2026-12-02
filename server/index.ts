@@ -23,13 +23,14 @@ import { startAutoAdd } from "./autoAdd.js";
 import { healthRouter } from "./health.js";
 import { migrateLegacySkips, skipDates } from "./skips.js";
 import { PreferenceScorer } from "./preferenceScorer.js";
+import { decisionDates, loggedScores } from "./decisionLog.js";
 
 const cfg = await loadInitialConfig();
 
 const stashdb = new StashDBClient(cfg);
 const localStash = new LocalStashClient(cfg);
 const whisparr = new WhisparrClient(cfg);
-const scorer = new PreferenceScorer(cfg, whisparr, localStash, () => skipDates(db));
+const scorer = new PreferenceScorer(cfg, whisparr, localStash, () => ({ skipDates: skipDates(db), decisionDates: decisionDates(db), scores: loggedScores(db) }));
 
 const app = express();
 app.disable("x-powered-by");
@@ -44,10 +45,10 @@ app.use("/api", authRouter(cfg));
 app.use("/api", requireAuth(cfg));
 app.use("/api", scenesRouter(stashdb, cfg, localStash, whisparr, scorer));
 app.use("/api", sceneStatusRouter(cfg, localStash, whisparr));
-app.use("/api", whisparrRouter(cfg, whisparr));
+app.use("/api", whisparrRouter(cfg, whisparr, () => scorer.modelId()));
 app.use("/api", filtersRouter());
 app.use("/api", performerSearchesRouter());
-app.use("/api", ignoredScenesRouter(cfg, whisparr));
+app.use("/api", ignoredScenesRouter(cfg, whisparr, () => scorer.modelId()));
 app.use("/api", globalExcludeTagsRouter(cfg, { whisparr, stashdb }));
 app.use("/api", settingsRouter(cfg, localStash, whisparr, scorer, { stashdb, localStash, whisparr, scorer }));
 app.use("/api", statsRouter(cfg, whisparr));
