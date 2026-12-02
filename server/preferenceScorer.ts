@@ -904,7 +904,11 @@ export class PreferenceScorer {
     });
   }
 
-  async status(): Promise<PreferenceStatus> {
+  /**
+   * With `wait: false` and a model already trained, answers from the current model and refreshes in the
+   * background, so a cold Whisparr movie list doesn't hold up the settings page. Counts may lag one refresh.
+   */
+  async status({ wait = true }: { wait?: boolean } = {}): Promise<PreferenceStatus> {
     const enabled = !!this.cfg.preferenceScoring;
     const autoAddMinScore = this.cfg.autoAddMinScore ?? null;
     const sortPages = !!this.cfg.preferenceSortPages;
@@ -912,7 +916,8 @@ export class PreferenceScorer {
     if (!enabled) return { enabled, state: "off", ...this.counts, ...live, autoAddMinScore, sortPages };
     const missing = this.missingConnection();
     if (missing) return { enabled, state: "unavailable", adds: 0, skips: 0, removed: 0, rated: 0, inApp: 0, liveDecisions: 0, opinions: { performers: 0, studios: 0 }, autoAddMinScore, sortPages, error: missing };
-    await this.refresh();
+    if (wait || !this.model) await this.refresh();
+    else void this.refresh();
     const liveNow = { liveAuc: round2(this.live.auc), liveDecisions: this.live.n };
     if (this.error && !this.model) return { enabled, state: "unavailable", ...this.counts, ...liveNow, autoAddMinScore, sortPages, error: this.error };
     if (!this.model) return { enabled, state: this.training ? "training" : "not-enough-data", ...this.counts, ...liveNow, autoAddMinScore, sortPages };

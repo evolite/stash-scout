@@ -279,7 +279,7 @@ function renderAutoAddGate(): { el: HTMLElement; show: (st: PreferenceStatus) =>
   };
 }
 
-function renderPreferencePanel(): HTMLElement {
+function renderPreferencePanel(initial: Promise<PreferenceStatus>): HTMLElement {
   const panel = document.createElement("div");
   panel.className = "p-5 flex flex-col gap-3";
   const title = document.createElement("h3");
@@ -346,7 +346,7 @@ function renderPreferencePanel(): HTMLElement {
       status.textContent = (err as Error).message;
     }
   });
-  void api.preferenceScoring().then(show, (err: Error) => (status.textContent = err.message));
+  void initial.then(show, (err: Error) => (status.textContent = err.message));
   return panel;
 }
 
@@ -359,6 +359,9 @@ export function renderSettingsView(): HTMLElement {
   container.appendChild(loading);
 
   async function render() {
+    // Started alongside the page's own requests so the scorer toggles don't wait for them first.
+    const preference = api.preferenceScoring();
+    preference.catch(() => {});
     const [cfg, settings, test] = await Promise.all([api.getConfig(), api.settings(), api.testSettings()]);
     container.innerHTML = "";
 
@@ -646,7 +649,7 @@ export function renderSettingsView(): HTMLElement {
     sceneFilterPanel.appendChild(sfRow);
     addPage("Browsing", "hide", "Hide Scenes by Gender", sceneFilterPanel, false);
 
-    addPage("Browsing", "preference", "Preference Scorer", renderPreferencePanel(), false);
+    addPage("Browsing", "preference", "Preference Scorer", renderPreferencePanel(preference), false);
 
     const excludePanel = document.createElement("div");
     excludePanel.className = "bg-surface border border-line rounded-lg p-5 flex flex-col gap-3";

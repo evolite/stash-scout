@@ -151,7 +151,7 @@ export function settingsRouter(cfg: AppConfig, localStash: LocalStashClient, whi
   });
 
   router.get("/settings/preference-scoring", async (_req, res) => {
-    res.json(await scorer.status());
+    res.json(await scorer.status({ wait: false }));
   });
 
   router.put("/settings/preference-scoring", saveLimiter, async (req, res) => {
