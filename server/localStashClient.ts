@@ -80,6 +80,28 @@ export class LocalStashClient {
     batch.forEach(({ resolve }, i) => resolve(data?.[`u${i}`]?.scenes[0]?.id ?? data?.[`s${i}`]?.scenes[0]?.id ?? null));
   }
 
+  /** Ratings (0-100) of every rated scene, by each StashDB id the scene is linked to. */
+  async getRatings(): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    const perPage = 1000;
+    for (let page = 1; ; page++) {
+      const data = await gql<{ findScenes: { count: number; scenes: { rating100: number | null; stash_ids: { stash_id: string }[] }[] } }>(
+        this.cfg.localStashUrl!,
+        this.cfg.localStashApiKey!,
+        `query ($filter: FindFilterType, $scene_filter: SceneFilterType) {
+          findScenes(filter: $filter, scene_filter: $scene_filter) { count scenes { rating100 stash_ids { stash_id } } }
+        }`,
+        { filter: { page, per_page: perPage, sort: "id" }, scene_filter: { rating100: { modifier: "NOT_NULL", value: 0 } } },
+        this.cfg,
+      );
+      for (const s of data.findScenes.scenes) {
+        if (s.rating100 === null) continue;
+        for (const { stash_id } of s.stash_ids) out.set(stash_id, s.rating100);
+      }
+      if (page * perPage >= data.findScenes.count || data.findScenes.scenes.length === 0) return out;
+    }
+  }
+
   async testConnection(): Promise<boolean> {
     try {
       await gql<{ __typename: string }>(this.cfg.localStashUrl!, this.cfg.localStashApiKey!, `query { __typename }`, {}, this.cfg);

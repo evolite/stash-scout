@@ -390,7 +390,10 @@ components:
         state: { type: string, enum: [off, training, ready, not-enough-data, unavailable] }
         adds: { type: integer }
         skips: { type: integer }
+        removed: { type: integer, description: Of the skips, adds later removed (unmonitored, no file, no scout tag) }
+        rated: { type: integer, description: Of the adds, ones with a local Stash rating }
         auc: { type: number, description: Held-out accuracy (area under ROC) }
+        ratingCorrelation: { type: number, description: Held-out rank correlation of score with local Stash rating among rated adds }
         thresholds: { type: array, items: { type: object, properties: { t: { type: integer }, precision: { type: number }, recall: { type: number } } }, description: Held-out precision and recall per auto-add threshold }
         autoAddMinScore: { type: integer, nullable: true }
         sortPages: { type: boolean, description: Each page of scenes is reordered by score, highest first }

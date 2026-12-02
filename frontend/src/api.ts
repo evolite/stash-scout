@@ -5,7 +5,10 @@ export interface PreferenceStatus {
   state: "off" | "training" | "ready" | "not-enough-data" | "unavailable";
   adds: number;
   skips: number;
+  removed: number;
+  rated: number;
   auc?: number;
+  ratingCorrelation?: number;
   thresholds?: { t: number; precision: number; recall: number }[];
   autoAddMinScore: number | null;
   sortPages: boolean;

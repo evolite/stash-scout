@@ -29,7 +29,7 @@ const cfg = await loadInitialConfig();
 const stashdb = new StashDBClient(cfg);
 const localStash = new LocalStashClient(cfg);
 const whisparr = new WhisparrClient(cfg);
-const scorer = new PreferenceScorer(cfg, whisparr);
+const scorer = new PreferenceScorer(cfg, whisparr, localStash);
 
 const app = express();
 app.disable("x-powered-by");

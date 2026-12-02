@@ -138,8 +138,12 @@ function preferenceStatusText(st: PreferenceStatus): string {
       return "Off.";
     case "training":
       return `Learning from ${st.adds} adds and ${st.skips} skips…`;
-    case "ready":
-      return `Learned from ${st.adds} adds and ${st.skips} skips · accuracy (AUC) ${st.auc?.toFixed(2)}`;
+    case "ready": {
+      const adds = st.rated > 0 ? `${st.adds} adds (${st.rated} rated)` : `${st.adds} adds`;
+      const skips = st.removed > 0 ? `${st.skips} skips (${st.removed} removed later)` : `${st.skips} skips`;
+      const tracks = st.ratingCorrelation !== undefined ? ` · follows your ratings ${st.ratingCorrelation.toFixed(2)}` : "";
+      return `Learned from ${adds} and ${skips} · accuracy (AUC) ${st.auc?.toFixed(2)}${tracks}`;
+    }
     case "not-enough-data":
       return `Needs at least 20 adds and 20 skips (has ${st.adds} and ${st.skips}).`;
     case "unavailable":
@@ -274,7 +278,7 @@ function renderPreferencePanel(): HTMLElement {
   const hint = document.createElement("p");
   hint.className = "m-0 text-xs text-muted";
   hint.textContent =
-    "Scores every scene 0–100 on how likely you are to add it rather than skip it, learned from the studios, performers and tags of what you've added and skipped in Whisparr. 50 means no lean; scenes at 30 or below are dimmed. Hover a score to see why. Auto-added scenes don't count.";
+    "Scores every scene 0–100 on how likely you are to add it rather than skip it, learned from the studios, performers and tags of what you've added and skipped in Whisparr. 50 means no lean; scenes at 30 or below are dimmed. Hover a score to see why. Scenes you added and later removed count as skips, and with local Stash connected, your best-rated scenes count more than your lowest-rated ones. Auto-added scenes you kept don't count.";
   const row = document.createElement("label");
   row.className = "flex items-center gap-2 text-sm";
   const checkbox = document.createElement("input");

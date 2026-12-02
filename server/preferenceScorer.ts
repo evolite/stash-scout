@@ -3,7 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import type { AppConfig } from "./config.js";
-import { isWhisparrConfigured } from "./config.js";
+import { isLocalStashConfigured, isWhisparrConfigured } from "./config.js";
+import type { LocalStashClient } from "./localStashClient.js";
 import { AUTO_TAG_LABEL, SKIP_TAG_LABEL, type WhisparrClient, type WhisparrScene } from "./whisparrClient.js";
 import type { Scene } from "../shared/types.js";
 
@@ -24,6 +25,8 @@ interface Feature {
 interface Example {
   keys: string[];
   y: 0 | 1;
+  /** Local Stash rating (0-100) of a kept scene; adds only. */
+  rating?: number;
 }
 
 const MIN_PER_LABEL = 20;
@@ -34,6 +37,9 @@ const LEARNING_RATE = 0.3;
 const L2 = 0.001;
 const SEED = 1;
 const MAX_REASONS = 3;
+const RATINGS_TTL_MS = 10 * 60_000;
+
+const round2 = (x: number | undefined) => (x === undefined ? undefined : Math.round(x * 100) / 100);
 
 function feature(kind: "s" | "p" | "t", id: string, name: string): Feature {
   return { k: `${kind}:${kind === "t" ? id.toLowerCase() : id}`, n: name };
@@ -58,12 +64,59 @@ export function sceneFeatures(s: Pick<Scene, "studio" | "performers" | "tags">):
 /**
  * 0 = skipped, 1 = the user's own add, null = not a decision worth learning from.
  * An auto-add the user later unmonitored is a skip: the most useful correction the model can get.
+ * Any other entry that is unmonitored with no file was added and later removed, so it's a skip too.
  */
 export function labelMovie(m: Pick<WhisparrScene, "tags" | "monitored" | "hasFile">, skipTag: number | null, autoTag: number | null): 0 | 1 | null {
   const tags = m.tags ?? [];
   if (skipTag !== null && tags.includes(skipTag)) return 0;
   if (autoTag !== null && tags.includes(autoTag)) return m.monitored || m.hasFile ? null : 0;
-  return m.monitored || m.hasFile ? 1 : null;
+  return m.monitored || m.hasFile ? 1 : 0;
+}
+
+/** An add the user later removed: what `labelMovie` calls a skip without either scout tag. */
+export function isRemovedAdd(m: Pick<WhisparrScene, "tags" | "monitored" | "hasFile">, skipTag: number | null, autoTag: number | null): boolean {
+  const tags = m.tags ?? [];
+  return !m.monitored && !m.hasFile && !(skipTag !== null && tags.includes(skipTag)) && !(autoTag !== null && tags.includes(autoTag));
+}
+
+/** Rank of each value among all of them, 1-based, ties sharing their average rank. */
+function ranks(values: number[]): number[] {
+  const order = values.map((v, i) => ({ v, i })).sort((a, b) => a.v - b.v);
+  const out = new Array<number>(values.length);
+  for (let i = 0; i < order.length; ) {
+    let j = i;
+    while (j < order.length && order[j].v === order[i].v) j++;
+    for (let k = i; k < j; k++) out[order[k].i] = (i + j + 1) / 2;
+    i = j;
+  }
+  return out;
+}
+
+/**
+ * Ratings only exist on kept scenes and run high, so each one is read against the user's other
+ * ratings: the lowest-rated add weighs 0.5, the highest 1.5. Unrated adds and skips weigh 1.
+ */
+export function ratingWeights(rows: Example[]): number[] {
+  const rated = rows.flatMap((r, i) => (r.y === 1 && r.rating !== undefined ? [i] : []));
+  const w = rows.map(() => 1);
+  if (rated.length < 2) return w;
+  const rk = ranks(rated.map((i) => rows[i].rating!));
+  rated.forEach((i, j) => (w[i] = 0.5 + (rk[j] - 1) / (rated.length - 1)));
+  return w;
+}
+
+export function spearman(xs: number[], ys: number[]): number {
+  const rx = ranks(xs);
+  const ry = ranks(ys);
+  const n = xs.length;
+  const mean = (n + 1) / 2;
+  let num = 0, dx = 0, dy = 0;
+  for (let i = 0; i < n; i++) {
+    num += (rx[i] - mean) * (ry[i] - mean);
+    dx += (rx[i] - mean) ** 2;
+    dy += (ry[i] - mean) ** 2;
+  }
+  return dx && dy ? num / Math.sqrt(dx * dy) : 0;
 }
 
 const sigmoid = (z: number) => 1 / (1 + Math.exp(-Math.max(-30, Math.min(30, z))));
@@ -113,6 +166,7 @@ function rawLogit(lr: Lr, keys: string[]): number {
  * Features are mapped to array indexes up front: it retrains on every skip, on the server's only thread.
  */
 function trainLr(rows: Example[], seed = SEED): Lr {
+  const rowWeight = ratingWeights(rows);
   const counts = new Map<string, number>();
   for (const r of rows) for (const k of r.keys) counts.set(k, (counts.get(k) ?? 0) + 1);
   const vocab: string[] = [];
@@ -120,8 +174,10 @@ function trainLr(rows: Example[], seed = SEED): Lr {
   for (const [k, c] of counts) if (c >= MIN_FEATURE_COUNT) index.set(k, vocab.push(k) - 1);
   const xs = rows.map((r) => Int32Array.from(r.keys.filter((k) => index.has(k)), (k) => index.get(k)!));
   const ys = rows.map((r) => r.y);
-  const adds = ys.filter((y) => y === 1).length;
-  const classWeight = [rows.length / (2 * (rows.length - adds)), rows.length / (2 * adds)];
+  const mass = [0, 0];
+  rows.forEach((r, i) => (mass[r.y] += rowWeight[i]));
+  const total = mass[0] + mass[1];
+  const classWeight = [total / (2 * mass[0]), total / (2 * mass[1])];
   const w = new Float64Array(vocab.length);
   const g2 = new Float64Array(vocab.length).fill(1e-8);
   let b = 0;
@@ -138,7 +194,7 @@ function trainLr(rows: Example[], seed = SEED): Lr {
       const n = Math.sqrt(x.length) || 1;
       let z = 0;
       for (const k of x) z += w[k];
-      const err = (sigmoid(b + z / n) - ys[r]) * classWeight[ys[r]];
+      const err = (sigmoid(b + z / n) - ys[r]) * classWeight[ys[r]] * rowWeight[r];
       gb += err * err;
       b -= (LEARNING_RATE * err) / Math.sqrt(gb);
       for (const k of x) {
@@ -211,7 +267,11 @@ export interface TrainedModel {
   adds: number;
   skips: number;
   thresholds: ThresholdRow[];
+  /** Held-out rank correlation of score with rating, among rated adds; absent with too few. */
+  ratingCorrelation?: number;
 }
+
+const MIN_RATED_FOR_CORRELATION = 20;
 
 export const GATE_MIN_AUC = 0.75;
 
@@ -236,11 +296,16 @@ export function train(rows: Example[]): TrainedModel | null {
   const pos = shuffle(adds, rand);
   const neg = shuffle(skips, rand);
   const heldOut: { x: number; y: 0 | 1 }[] = [];
+  const ratedHeldOut: { x: number; rating: number }[] = [];
   for (let f = 0; f < FOLDS; f++) {
     const test = [...pos.filter((_, i) => i % FOLDS === f), ...neg.filter((_, i) => i % FOLDS === f)];
     const trainRows = [...pos.filter((_, i) => i % FOLDS !== f), ...neg.filter((_, i) => i % FOLDS !== f)];
     const lr = trainLr(trainRows);
-    for (const r of test) heldOut.push({ x: rawLogit(lr, r.keys), y: r.y });
+    for (const r of test) {
+      const x = rawLogit(lr, r.keys);
+      heldOut.push({ x, y: r.y });
+      if (r.y === 1 && r.rating !== undefined) ratedHeldOut.push({ x, rating: r.rating });
+    }
   }
   const platt = fitPlatt(heldOut);
   return {
@@ -250,6 +315,10 @@ export function train(rows: Example[]): TrainedModel | null {
     adds: adds.length,
     skips: skips.length,
     thresholds: thresholdTable(heldOut.map((p) => ({ s: Math.round(100 * sigmoid(platt.a * p.x + platt.c)), y: p.y }))),
+    ratingCorrelation:
+      ratedHeldOut.length >= MIN_RATED_FOR_CORRELATION
+        ? spearman(ratedHeldOut.map((p) => p.x), ratedHeldOut.map((p) => p.rating))
+        : undefined,
   };
 }
 
@@ -276,7 +345,12 @@ export interface PreferenceStatus {
   state: "off" | "training" | "ready" | "not-enough-data" | "unavailable";
   adds: number;
   skips: number;
+  /** Of the skips, adds the user later removed. */
+  removed: number;
+  /** Of the adds, ones with a local Stash rating. */
+  rated: number;
   auc?: number;
+  ratingCorrelation?: number;
   thresholds?: ThresholdRow[];
   autoAddMinScore: number | null;
   sortPages: boolean;
@@ -289,34 +363,60 @@ export class PreferenceScorer {
   private wanted = "";
   private training: Promise<void> | null = null;
   private worker?: Worker;
-  private counts = { adds: 0, skips: 0 };
+  private counts = { adds: 0, skips: 0, removed: 0, rated: 0 };
   private error?: string;
+  private ratings: { at: number; map: Map<string, number> } | null = null;
+  private ratingsLoading: Promise<void> | null = null;
 
   constructor(
     private readonly cfg: AppConfig,
     private readonly whisparr: WhisparrClient,
+    private readonly localStash: LocalStashClient,
   ) {}
+
+  /** Local Stash ratings by StashDB scene id. Served stale while a refetch runs; empty when unavailable. */
+  private async currentRatings(): Promise<Map<string, number>> {
+    if (!isLocalStashConfigured(this.cfg)) return new Map();
+    const stale = !this.ratings || Date.now() - this.ratings.at > RATINGS_TTL_MS;
+    if (stale && !this.ratingsLoading) {
+      this.ratingsLoading = this.localStash
+        .getRatings()
+        .then((map) => void (this.ratings = { at: Date.now(), map }))
+        .catch((err: Error) => {
+          console.warn("preference scorer: could not read local Stash ratings:", err.message);
+          this.ratings = { at: Date.now(), map: this.ratings?.map ?? new Map() };
+        })
+        .finally(() => (this.ratingsLoading = null));
+    }
+    if (!this.ratings && this.ratingsLoading) await this.ratingsLoading;
+    return this.ratings?.map ?? new Map();
+  }
 
   /** Retrains only when the decisions in Whisparr changed (skip, undo, add, unmonitor, auto-add). */
   private async refresh(): Promise<void> {
     if (!this.cfg.preferenceScoring || !isWhisparrConfigured(this.cfg)) return;
     try {
-      const [movies, skipTag, autoTag] = await Promise.all([
+      const [movies, skipTag, autoTag, ratings] = await Promise.all([
         this.whisparr.getMovies(),
         this.whisparr.findTagId(SKIP_TAG_LABEL),
         this.whisparr.findTagId(AUTO_TAG_LABEL),
+        this.currentRatings(),
       ]);
       const rows: Example[] = [];
       const signature: string[] = [];
+      let removed = 0;
       for (const m of movies) {
         const y = labelMovie(m, skipTag, autoTag);
         if (y === null) continue;
-        rows.push({ keys: movieFeatures(m).map((f) => f.k), y });
-        signature.push(`${m.id}:${y}`);
+        if (y === 0 && isRemovedAdd(m, skipTag, autoTag)) removed++;
+        const id = m.stashId ?? m.foreignId;
+        const rating = y === 1 && id ? ratings.get(id) : undefined;
+        rows.push({ keys: movieFeatures(m).map((f) => f.k), y, rating });
+        signature.push(`${m.id}:${y}:${rating ?? ""}`);
       }
       this.error = undefined;
       this.wanted = signature.join(",");
-      if (this.wanted !== this.trainedOn && !this.training) this.training = this.trainLoop(rows);
+      if (this.wanted !== this.trainedOn && !this.training) this.training = this.trainLoop(rows, removed);
       // Only the very first model is waited for; after that the current one keeps scoring.
       if (!this.model && this.training) await this.training;
     } catch (err) {
@@ -324,13 +424,18 @@ export class PreferenceScorer {
     }
   }
 
-  private async trainLoop(rows: Example[]): Promise<void> {
+  private async trainLoop(rows: Example[], removed: number): Promise<void> {
     try {
       const key = this.wanted;
       const model = await this.trainOffThread(rows);
       this.model = model;
       this.trainedOn = key;
-      this.counts = { adds: rows.filter((r) => r.y === 1).length, skips: rows.filter((r) => r.y === 0).length };
+      this.counts = {
+        adds: rows.filter((r) => r.y === 1).length,
+        skips: rows.filter((r) => r.y === 0).length,
+        removed,
+        rated: rows.filter((r) => r.rating !== undefined).length,
+      };
     } catch (err) {
       this.error = (err as Error).message;
     } finally {
@@ -373,11 +478,11 @@ export class PreferenceScorer {
     const autoAddMinScore = this.cfg.autoAddMinScore ?? null;
     const sortPages = !!this.cfg.preferenceSortPages;
     if (!enabled) return { enabled, state: "off", ...this.counts, autoAddMinScore, sortPages };
-    if (!isWhisparrConfigured(this.cfg)) return { enabled, state: "unavailable", adds: 0, skips: 0, autoAddMinScore, sortPages, error: "Whisparr is not configured" };
+    if (!isWhisparrConfigured(this.cfg)) return { enabled, state: "unavailable", adds: 0, skips: 0, removed: 0, rated: 0, autoAddMinScore, sortPages, error: "Whisparr is not configured" };
     await this.refresh();
     if (this.error && !this.model) return { enabled, state: "unavailable", ...this.counts, autoAddMinScore, sortPages, error: this.error };
     if (!this.model) return { enabled, state: this.training ? "training" : "not-enough-data", ...this.counts, autoAddMinScore, sortPages };
-    return { enabled, state: "ready", ...this.counts, auc: Math.round(this.model.auc * 100) / 100, thresholds: this.model.thresholds, autoAddMinScore, sortPages };
+    return { enabled, state: "ready", ...this.counts, auc: Math.round(this.model.auc * 100) / 100, ratingCorrelation: round2(this.model.ratingCorrelation), thresholds: this.model.thresholds, autoAddMinScore, sortPages };
   }
 
   /** Why the auto-add gate can't be used right now, or null when it can. */
@@ -439,7 +544,10 @@ function demo(): void {
   assert.equal(labelMovie({ tags: [skip], monitored: false, hasFile: false }, skip, auto), 0);
   assert.equal(labelMovie({ tags: [], monitored: true, hasFile: false }, skip, auto), 1);
   assert.equal(labelMovie({ tags: [], monitored: false, hasFile: true }, skip, auto), 1);
-  assert.equal(labelMovie({ tags: [], monitored: false, hasFile: false }, skip, auto), null);
+  assert.equal(labelMovie({ tags: [], monitored: false, hasFile: false }, skip, auto), 0, "an add the user later removed is a skip");
+  assert.ok(isRemovedAdd({ tags: [], monitored: false, hasFile: false }, skip, auto));
+  assert.ok(!isRemovedAdd({ tags: [skip], monitored: false, hasFile: false }, skip, auto), "a scout skip isn't a removed add");
+  assert.ok(!isRemovedAdd({ tags: [auto], monitored: false, hasFile: false }, skip, auto), "an unmonitored auto-add isn't a removed add");
   assert.equal(labelMovie({ tags: [auto], monitored: true, hasFile: false }, skip, auto), null, "a kept auto-add isn't the user's decision");
   assert.equal(labelMovie({ tags: [auto], monitored: false, hasFile: false }, skip, auto), 0, "an auto-add the user unmonitored is a skip");
 
@@ -449,6 +557,26 @@ function demo(): void {
     assert.ok(t[i].recall <= t[i - 1].recall, "recall falls as the threshold rises");
   }
   assert.ok(t[t.length - 1].precision >= t[0].precision, "a high threshold is at least as precise as a low one");
+
+  assert.deepEqual(
+    ratingWeights([{ keys: [], y: 1, rating: 90 }, { keys: [], y: 1, rating: 60 }, { keys: [], y: 1, rating: 90 }, { keys: [], y: 1 }, { keys: [], y: 0 }]),
+    [1.25, 0.5, 1.25, 1, 1],
+    "ratings weigh 0.5-1.5 by rank among rated adds, ties shared; unrated adds and skips weigh 1",
+  );
+  // Same adds and skips; only the ratings say which of the two liked tags is liked more.
+  const rated: Example[] = [];
+  for (let i = 0; i < 60; i++) {
+    rated.push({ keys: ["t:loved", "t:shared"], y: 1, rating: 95 });
+    rated.push({ keys: ["t:meh", "t:shared"], y: 1, rating: 60 });
+    rated.push({ keys: ["t:loved", "t:meh", "t:other"], y: 0 });
+    rated.push({ keys: ["t:other"], y: 0 });
+  }
+  const rm = train(rated)!;
+  assert.ok(rm.lr.w.get("t:loved")! > rm.lr.w.get("t:meh")!, "a highly rated add pulls its features up more than a low-rated one");
+  assert.ok((rm.ratingCorrelation ?? 0) > 0.5, `scores should track ratings on held-out adds, got ${rm.ratingCorrelation}`);
+  assert.equal(model.ratingCorrelation, undefined, "no ratings, no correlation");
+  assert.equal(spearman([1, 2, 3], [10, 20, 30]), 1);
+  assert.equal(spearman([1, 2, 3], [30, 20, 10]), -1);
 
   assert.equal(auc([{ s: 1, y: 1 }, { s: 0, y: 0 }]), 1);
   assert.equal(auc([{ s: 0, y: 1 }, { s: 0, y: 0 }]), 0.5);
