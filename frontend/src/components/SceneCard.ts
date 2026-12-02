@@ -225,15 +225,12 @@ function renderHoverActions(s: Scene, status: SceneStatus | undefined, onStatusC
   return hover;
 }
 
-export function renderSceneCard(s: Scene, status: SceneStatus | undefined, onStatusChange: () => void, onRemove: () => Restore | void): HTMLElement {
-  const card = document.createElement("div");
-  card.className = "group relative bg-surface rounded-lg shadow-card overflow-hidden flex flex-col transition-shadow duration-150 ease-out hover:shadow-[0_2px_4px_rgba(0,0,0,.4),0_8px_24px_rgba(0,0,0,.5)]";
-
+/** The score chip (top right) and status badge (top left). */
+function appendCorners(card: HTMLElement, s: Scene, status: SceneStatus | undefined): void {
   if (s.preference) {
     card.appendChild(renderScoreChip(s.preference));
     if (s.preference.score <= DIM_AT_OR_BELOW) card.classList.add("opacity-50", "hover:opacity-100");
   }
-
   const badge = badgeFor(s, status);
   if (badge) {
     const el = document.createElement("span");
@@ -241,6 +238,13 @@ export function renderSceneCard(s: Scene, status: SceneStatus | undefined, onSta
     el.textContent = badge.text;
     card.appendChild(el);
   }
+}
+
+export function renderSceneCard(s: Scene, status: SceneStatus | undefined, onStatusChange: () => void, onRemove: () => Restore | void): HTMLElement {
+  const card = document.createElement("div");
+  card.className = "group relative bg-surface rounded-lg shadow-card overflow-hidden flex flex-col transition-shadow duration-150 ease-out hover:shadow-[0_2px_4px_rgba(0,0,0,.4),0_8px_24px_rgba(0,0,0,.5)]";
+
+  appendCorners(card, s, status);
 
   const imageWrap = document.createElement("a");
   imageWrap.className = "relative block aspect-video bg-navbar";

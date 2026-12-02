@@ -77,7 +77,6 @@ const server = app.listen(cfg.port, "0.0.0.0", () => {
   if (cfg.authMode === "off") console.warn("Authentication is off: anyone who can reach this port has full access. Enable it in Settings > Authentication.");
 });
 startAutoAdd(cfg, { stashdb, localStash, whisparr, scorer });
-void migrateLegacySkips(db, cfg, whisparr).catch((err) => console.warn("skip migration failed:", (err as Error).message));
 
 function shutdown(signal: string): void {
   console.log(`${signal} received, shutting down`);
@@ -98,3 +97,9 @@ process.on("unhandledRejection", (err) => {
   console.error("unhandledRejection:", err);
   process.exit(1);
 });
+
+try {
+  await migrateLegacySkips(db, cfg, whisparr);
+} catch (err) {
+  console.warn("skip migration failed:", (err as Error).message);
+}

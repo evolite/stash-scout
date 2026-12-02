@@ -24,7 +24,7 @@ import type { Scene, ScenePreference, ScoreFactor } from "../shared/types.js";
  * weighted equally, 50 = no lean).
  */
 
-export interface Feature {
+interface Feature {
   k: string;
   n: string;
   g: "studio" | "performers";
@@ -47,7 +47,7 @@ interface Example {
 }
 
 /** Ratings and favourites by StashDB id, ratings already ranked against the user's others. */
-export interface Opinions {
+interface Opinions {
   performers: ReadonlyMap<string, { r?: number; rating?: number; favorite: boolean }>;
   studios: ReadonlyMap<string, { r?: number; rating?: number; favorite: boolean }>;
 }
@@ -74,7 +74,7 @@ function toOpinions(raw: Map<string, Opinion>): Opinions["performers"] {
 function opinionsVersion(raw: { performers: Map<string, Opinion>; studios: Map<string, Opinion> }): string {
   let h = 0;
   for (const m of [raw.performers, raw.studios]) {
-    for (const [id, o] of m) for (const ch of `${id}${o.rating}${o.favorite ? 1 : 0}`) h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0;
+    for (const [id, o] of m) for (const ch of `${id}${o.rating}${o.favorite ? 1 : 0}`) h = (Math.imul(h, 31) + ch.codePointAt(0)!) | 0;
   }
   return `${raw.performers.size}:${raw.studios.size}:${h}`;
 }
@@ -98,14 +98,14 @@ function withOpinion(f: Pick<Feature, "k" | "n" | "g">, id: string, ops: Opinion
   return o ? { ...f, r: o.r, rating: o.rating, favorite: o.favorite || undefined } : f;
 }
 
-export function movieFeatures(m: WhisparrScene, ops: Opinions = NO_OPINIONS): Feature[] {
+function movieFeatures(m: WhisparrScene, ops: Opinions = NO_OPINIONS): Feature[] {
   const out: Feature[] = [];
   if (m.studioForeignId) out.push(withOpinion({ k: `s:${m.studioForeignId}`, n: m.studioTitle ?? m.studioForeignId, g: "studio" }, m.studioForeignId, ops));
   (m.performerForeignIds ?? []).forEach((id, i) => out.push(withOpinion({ k: `p:${id}`, n: m.performerNames?.[i] ?? id, g: "performers" }, id, ops)));
   return out;
 }
 
-export function sceneFeatures(s: Pick<Scene, "studio" | "performers">, ops: Opinions = NO_OPINIONS): Feature[] {
+function sceneFeatures(s: Pick<Scene, "studio" | "performers">, ops: Opinions = NO_OPINIONS): Feature[] {
   const out: Feature[] = [];
   if (s.studio) out.push(withOpinion({ k: `s:${s.studio.id}`, n: s.studio.name, g: "studio" }, s.studio.id, ops));
   for (const p of s.performers) out.push(withOpinion({ k: `p:${p.performer.id}`, n: p.performer.name, g: "performers" }, p.performer.id, ops));
@@ -113,7 +113,7 @@ export function sceneFeatures(s: Pick<Scene, "studio" | "performers">, ops: Opin
 }
 
 /** Ranks each rating among all of them, as -0.5 (lowest) to 0.5 (highest), ties sharing their place. */
-export function rankRatings(ratings: Map<string, number>): Map<string, number> {
+function rankRatings(ratings: Map<string, number>): Map<string, number> {
   const ids = [...ratings.keys()];
   const rk = ranks(ids.map((id) => ratings.get(id)!));
   return new Map(ids.map((id, i) => [id, ids.length > 1 ? (rk[i] - 1) / (ids.length - 1) - 0.5 : 0]));
@@ -132,7 +132,7 @@ export function labelMovie(m: Pick<WhisparrScene, "tags" | "monitored" | "hasFil
 }
 
 /** An add the user later removed: what `labelMovie` calls a skip without either scout tag. */
-export function isRemovedAdd(m: Pick<WhisparrScene, "tags" | "monitored" | "hasFile">, skipTag: number | null, autoTag: number | null): boolean {
+function isRemovedAdd(m: Pick<WhisparrScene, "tags" | "monitored" | "hasFile">, skipTag: number | null, autoTag: number | null): boolean {
   const tags = m.tags ?? [];
   return !m.monitored && !m.hasFile && !(skipTag !== null && tags.includes(skipTag)) && !(autoTag !== null && tags.includes(autoTag));
 }
@@ -154,7 +154,7 @@ function ranks(values: number[]): number[] {
  * Ratings only exist on kept scenes and run high, so each one is read against the user's other
  * ratings: the lowest-rated add weighs 0.5, the highest 1.5. Unrated adds and skips weigh 1.
  */
-export function ratingWeights(rows: Example[]): number[] {
+function ratingWeights(rows: Example[]): number[] {
   const rated = rows.flatMap((r, i) => (r.y === 1 && r.rating !== undefined ? [i] : []));
   const w = rows.map(() => 1);
   if (rated.length < 2) return w;
@@ -163,7 +163,7 @@ export function ratingWeights(rows: Example[]): number[] {
   return w;
 }
 
-export function spearman(xs: number[], ys: number[]): number {
+function spearman(xs: number[], ys: number[]): number {
   const rx = ranks(xs);
   const ry = ranks(ys);
   const n = xs.length;
@@ -268,6 +268,19 @@ function logitOf(m: Level2, feats: Input[]): number {
 }
 
 /** Class-balanced logistic regression over the inputs, projected gradient descent keeping every weight >= 0. */
+function gradient(xs: Map<string, number>[], ys: (0 | 1)[], beta: Map<string, number>, b: number, weight: (i: number) => number) {
+  const grad = new Map([...beta.keys()].map((g) => [g, 0]));
+  let gb = 0;
+  xs.forEach((x, i) => {
+    let z = b;
+    for (const [g, v] of x) z += beta.get(g)! * v;
+    const err = (sigmoid(z) - ys[i]) * weight(i);
+    gb += err;
+    for (const [g, v] of x) grad.set(g, grad.get(g)! + err * v);
+  });
+  return { grad, gb };
+}
+
 function fitInputWeights(xs: Map<string, number>[], ys: (0 | 1)[], rowWeight: number[]): { beta: Map<string, number>; b: number } {
   const groups = [...new Set(xs.flatMap((x) => [...x.keys()]))];
   const beta = new Map(groups.map((g) => [g, 0.3]));
@@ -277,15 +290,7 @@ function fitInputWeights(xs: Map<string, number>[], ys: (0 | 1)[], rowWeight: nu
   const total = mass[0] + mass[1];
   const classWeight = [total / (2 * mass[0]), total / (2 * mass[1])];
   for (let it = 0; it < LEVEL2_ITERATIONS; it++) {
-    const grad = new Map(groups.map((g) => [g, 0]));
-    let gb = 0;
-    xs.forEach((x, i) => {
-      let z = b;
-      for (const [g, v] of x) z += beta.get(g)! * v;
-      const err = (sigmoid(z) - ys[i]) * classWeight[ys[i]] * rowWeight[i];
-      gb += err;
-      for (const [g, v] of x) grad.set(g, grad.get(g)! + err * v);
-    });
+    const { grad, gb } = gradient(xs, ys, beta, b, (i) => classWeight[ys[i]] * rowWeight[i]);
     b -= (LEVEL2_STEP * gb) / xs.length;
     for (const g of groups) beta.set(g, Math.max(0, beta.get(g)! - LEVEL2_STEP * (grad.get(g)! / xs.length + LEVEL2_L2 * beta.get(g)!)));
   }
@@ -344,7 +349,7 @@ function fitPlatt(points: { x: number; y: 0 | 1 }[]): { a: number; c: number } {
   return { a, c };
 }
 
-export function auc(points: { s: number; y: 0 | 1 }[]): number {
+function auc(points: { s: number; y: 0 | 1 }[]): number {
   const sorted = [...points].sort((p, q) => p.s - q.s);
   let rankSum = 0;
   for (let i = 0; i < sorted.length; ) {
@@ -359,7 +364,7 @@ export function auc(points: { s: number; y: 0 | 1 }[]): number {
   return (rankSum - (pos * (pos + 1)) / 2) / (pos * neg);
 }
 
-export interface ThresholdRow {
+interface ThresholdRow {
   t: number;
   /** Of held-out scenes scoring >= t, the share that were adds (classes weighted equally). */
   precision: number;
@@ -367,7 +372,7 @@ export interface ThresholdRow {
   recall: number;
 }
 
-export interface TrainedModel extends Level2 {
+interface TrainedModel extends Level2 {
   platt: { a: number; c: number };
   auc: number;
   adds: number;
@@ -390,7 +395,7 @@ const MIN_RECENT_PER_LABEL = 10;
  * How well a model trained on older decisions predicts the newest ones: what the feed and auto-add
  * actually rely on. Unlike shuffled folds it can't learn from decisions made after the ones it's scored on.
  */
-export function recentAuc(rows: Example[]): number | undefined {
+function recentAuc(rows: Example[]): number | undefined {
   const dated = rows.filter((r) => r.at).sort((a, b) => a.at!.localeCompare(b.at!));
   const cut = Math.floor(dated.length * (1 - RECENT_SHARE));
   const older = dated.slice(0, cut);
@@ -402,7 +407,7 @@ export function recentAuc(rows: Example[]): number | undefined {
   return auc(newer.map((r) => ({ s: logitOf(m, r.feats), y: r.y })));
 }
 
-export const GATE_MIN_AUC = 0.75;
+const GATE_MIN_AUC = 0.75;
 
 function thresholdTable(points: { s: number; y: 0 | 1 }[]): ThresholdRow[] {
   const adds = points.filter((p) => p.y === 1).length;
@@ -416,40 +421,50 @@ function thresholdTable(points: { s: number; y: 0 | 1 }[]): ThresholdRow[] {
   return rows;
 }
 
-/** Stratified k-fold: held-out predictions calibrate the final model and measure its AUC. */
-export function train(rows: Example[]): TrainedModel | null {
-  const adds = rows.filter((r) => r.y === 1);
-  const skips = rows.filter((r) => r.y === 0);
-  if (adds.length < MIN_PER_LABEL || skips.length < MIN_PER_LABEL) return null;
+/** Stratified k-fold: every decision scored by a model that didn't learn from it. */
+function crossValidate(adds: Example[], skips: Example[]) {
   const rand = rng(SEED);
   const pos = shuffle(adds, rand);
   const neg = shuffle(skips, rand);
   const heldOut: { x: number; y: 0 | 1 }[] = [];
   const ratedHeldOut: { x: number; rating: number }[] = [];
   for (let f = 0; f < FOLDS; f++) {
-    const test = [...pos.filter((_, i) => i % FOLDS === f), ...neg.filter((_, i) => i % FOLDS === f)];
-    const trainRows = [...pos.filter((_, i) => i % FOLDS !== f), ...neg.filter((_, i) => i % FOLDS !== f)];
-    const m = fitLevels(trainRows);
-    for (const r of test) {
+    const inFold = (_: Example, i: number) => i % FOLDS === f;
+    const outOfFold = (_: Example, i: number) => i % FOLDS !== f;
+    const m = fitLevels([...pos.filter(outOfFold), ...neg.filter(outOfFold)]);
+    for (const r of [...pos.filter(inFold), ...neg.filter(inFold)]) {
       const x = logitOf(m, r.feats);
       heldOut.push({ x, y: r.y });
       if (r.y === 1 && r.rating !== undefined) ratedHeldOut.push({ x, rating: r.rating });
     }
   }
-  const platt = fitPlatt(heldOut);
-  const model = fitLevels(rows);
+  return { heldOut, ratedHeldOut };
+}
+
+function countEvidence(rows: Example[], w: Map<string, number>): Map<string, [number, number]> {
   const evidence = new Map<string, [number, number]>();
   for (const r of rows) {
     for (const k of new Set(r.feats.map((f) => f.k))) {
-      if (!model.w.has(k)) continue;
+      if (!w.has(k)) continue;
       const e = evidence.get(k) ?? [0, 0];
       e[r.y === 1 ? 0 : 1]++;
       evidence.set(k, e);
     }
   }
+  return evidence;
+}
+
+/** Stratified k-fold: held-out predictions calibrate the final model and measure its AUC. */
+export function train(rows: Example[]): TrainedModel | null {
+  const adds = rows.filter((r) => r.y === 1);
+  const skips = rows.filter((r) => r.y === 0);
+  if (adds.length < MIN_PER_LABEL || skips.length < MIN_PER_LABEL) return null;
+  const { heldOut, ratedHeldOut } = crossValidate(adds, skips);
+  const platt = fitPlatt(heldOut);
+  const model = fitLevels(rows);
   return {
     ...model,
-    evidence,
+    evidence: countEvidence(rows, model.w),
     platt,
     auc: auc(heldOut.map((p) => ({ s: p.x, y: p.y }))),
     adds: adds.length,
@@ -490,7 +505,7 @@ function shapley(parts: number[], prob: (sum: number) => number): number[] {
   return out.map((v) => v / SHAPLEY_PERMUTATIONS);
 }
 
-export function scoreFeatures(model: TrainedModel, features: Feature[]): ScenePreference | null {
+function scoreFeatures(model: TrainedModel, features: Feature[]): ScenePreference | null {
   const byKey = new Map(features.map((f) => [f.k, f]));
   const parts = inputParts(model.w, features).map((c) => ({ ...c, v: c.v * (model.beta.get(c.input) ?? 0) }));
   if (parts.length === 0) return null;
@@ -530,6 +545,29 @@ export function scoreFeatures(model: TrainedModel, features: Feature[]): ScenePr
     factors,
     unknown: features.filter((f) => !perKey.has(f.k)).map((f) => ({ kind: f.g === "studio" ? ("studio" as const) : ("performer" as const), name: f.n })),
   };
+}
+
+/** One training example per decision in Whisparr, and a signature that changes whenever any of them does. */
+function decisionRows(
+  movies: WhisparrScene[],
+  tags: { skipTag: number | null; autoTag: number | null },
+  local: LocalData,
+  skipped: Map<string, string>,
+): { rows: Example[]; signature: string; removed: number } {
+  const rows: Example[] = [];
+  const signature: string[] = [];
+  let removed = 0;
+  for (const m of movies) {
+    const y = labelMovie(m, tags.skipTag, tags.autoTag);
+    if (y === null) continue;
+    if (y === 0 && isRemovedAdd(m, tags.skipTag, tags.autoTag)) removed++;
+    const id = m.stashId ?? m.foreignId;
+    const rating = y === 1 && id ? local.sceneRatings.get(id) : undefined;
+    const at = (y === 0 && id ? skipped.get(id) : undefined) ?? m.added;
+    rows.push({ feats: movieFeatures(m, local.opinions).map(({ k, g, r, favorite }) => ({ k, g, r, favorite })), y, rating, at });
+    signature.push(`${m.id}:${y}:${rating ?? ""}`);
+  }
+  return { rows, signature: signature.join(","), removed };
 }
 
 export interface PreferenceStatus {
@@ -578,7 +616,9 @@ export class PreferenceScorer {
   /** What the scorer needs and doesn't have: it learns from decisions in Whisparr and opinions in local Stash. */
   private missingConnection(): string | null {
     const missing = [!isWhisparrConfigured(this.cfg) && "Whisparr", !isLocalStashConfigured(this.cfg) && "local Stash"].filter(Boolean);
-    return missing.length ? `${missing.join(" and ")} ${missing.length > 1 ? "are" : "is"} not configured` : null;
+    if (missing.length === 0) return null;
+    const verb = missing.length > 1 ? "are" : "is";
+    return `${missing.join(" and ")} ${verb} not configured`;
   }
 
   /**
@@ -625,23 +665,9 @@ export class PreferenceScorer {
         this.currentLocal(),
       ]);
       this.opinions = local.opinions;
-      const skipped = this.skipDates();
-      const ratings = local.sceneRatings;
-      const rows: Example[] = [];
-      const signature: string[] = [`opinions:${local.version}`];
-      let removed = 0;
-      for (const m of movies) {
-        const y = labelMovie(m, skipTag, autoTag);
-        if (y === null) continue;
-        if (y === 0 && isRemovedAdd(m, skipTag, autoTag)) removed++;
-        const id = m.stashId ?? m.foreignId;
-        const rating = y === 1 && id ? ratings.get(id) : undefined;
-        const at = (y === 0 && id ? skipped.get(id) : undefined) ?? m.added;
-        rows.push({ feats: movieFeatures(m, local.opinions).map(({ k, g, r, favorite }) => ({ k, g, r, favorite })), y, rating, at });
-        signature.push(`${m.id}:${y}:${rating ?? ""}`);
-      }
+      const { rows, signature, removed } = decisionRows(movies, { skipTag, autoTag }, local, this.skipDates());
       this.error = undefined;
-      this.wanted = signature.join(",");
+      this.wanted = `opinions:${local.version},${signature}`;
       if (this.wanted !== this.trainedOn && !this.training) this.training = this.trainLoop(rows, removed);
       // Only the very first model is waited for; after that the current one keeps scoring.
       if (!this.model && this.training) await this.training;
@@ -745,23 +771,30 @@ export class PreferenceScorer {
   }
 }
 
-function demo(): void {
-  const ex = (keys: (string | Partial<Input> & { k: string })[], y: 0 | 1, rating?: number): Example => ({
-    feats: keys.map((k) => (typeof k === "string" ? { k, g: k.startsWith("s:") ? ("studio" as const) : ("performers" as const) } : { g: "performers" as const, ...k })),
-    y,
-    rating,
-  });
+const ex = (keys: (string | Partial<Input> & { k: string })[], y: 0 | 1, rating?: number): Example => ({
+  feats: keys.map((k) => (typeof k === "string" ? { k, g: k.startsWith("s:") ? ("studio" as const) : ("performers" as const) } : { g: "performers" as const, ...k })),
+  y,
+  rating,
+});
+
+/** Noisy but learnable decisions: real ones are never perfectly separable, which would make calibration infinitely steep. */
+function sampleRows(): Example[] {
   const rows: Example[] = [];
-  // Real decisions are noisy; perfectly separable data would make the calibration infinitely steep.
   for (let i = 0; i < 70; i++) {
     const flip = i % 7 === 0;
-    rows.push(ex(["s:liked", `p:a${i % 5}`], flip ? 0 : 1));
-    rows.push(ex(["s:disliked", `p:b${i % 5}`], flip ? 1 : 0));
     // At a studio added half the time, the performer decides.
-    rows.push(ex(["s:common", i % 2 ? "p:good" : "p:bad"], (i % 2 === 1) !== flip ? 1 : 0));
+    rows.push(
+      ex(["s:liked", `p:a${i % 5}`], flip ? 0 : 1),
+      ex(["s:disliked", `p:b${i % 5}`], flip ? 1 : 0),
+      ex(["s:common", i % 2 ? "p:good" : "p:bad"], (i % 2 === 1) !== flip ? 1 : 0),
+    );
   }
-  const model = train(rows)!;
-  const f = (...keys: string[]): Feature[] => keys.map((k) => ({ k, n: k.slice(2), g: k.startsWith("s:") ? "studio" : "performers" }));
+  return rows;
+}
+
+const f = (...keys: string[]): Feature[] => keys.map((k) => ({ k, n: k.slice(2), g: k.startsWith("s:") ? "studio" : "performers" }));
+
+function checkScoring(rows: Example[], model: TrainedModel): void {
   const liked = scoreFeatures(model, f("s:liked"))!;
   const disliked = scoreFeatures(model, f("s:disliked"))!;
   const common = scoreFeatures(model, f("s:common"))!;
@@ -772,7 +805,11 @@ function demo(): void {
   assert.deepEqual(disliked.reasons, ["disliked"]);
   assert.equal(scoreFeatures(model, f("p:never-seen")), null);
   const mixed = scoreFeatures(model, f("s:liked", "p:bad", "p:never-seen"))!;
-  assert.deepEqual(mixed.factors.map((x) => [x.name, Math.sign(x.points)]).sort(), [["bad", -1], ["liked", 1]], "the breakdown shows what pulled each way");
+  assert.deepEqual(
+    mixed.factors.map((x) => [x.name, Math.sign(x.points)]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+    [["bad", -1], ["liked", 1]],
+    "the breakdown shows what pulled each way",
+  );
   const total = mixed.factors.reduce((a, x) => a + x.points, 0);
   assert.ok(Math.abs(mixed.baseline + total - mixed.score) <= mixed.factors.length, `shares add up to the score: ${mixed.baseline} + ${total} vs ${mixed.score}`);
   assert.deepEqual(mixed.unknown, [{ kind: "performer", name: "never-seen" }]);
@@ -782,6 +819,10 @@ function demo(): void {
   assert.equal(train(rows.slice(0, 30)), null, "too few examples gives no model");
   for (const [g, b] of model.beta) assert.ok(b >= 0, `input weights are never negative (${g}: ${b})`);
 
+  assert.equal(model.ratingCorrelation, undefined, "no ratings, no correlation");
+}
+
+function checkSmoothing(): void {
   // A performer on 2 adds and no skips says little; one on 40 adds and no skips says a lot.
   const sparse: Example[] = [];
   for (let i = 0; i < 40; i++) sparse.push(ex(["p:strong", "s:x"], 1));
@@ -790,6 +831,9 @@ function demo(): void {
   const sw = smoothedWeights(sparse, sparse.map(() => 1));
   assert.ok(sw.get("p:rare")! < sw.get("p:strong")! / 3, `a 2-0 performer weighs far less than a 40-0 one (${sw.get("p:rare")} vs ${sw.get("p:strong")})`);
 
+}
+
+function checkOpinions(): void {
   // Ratings and favourites: decisions only separate by how much the user rates the performer.
   const opinionated: Example[] = [];
   for (let i = 0; i < 120; i++) {
@@ -809,6 +853,9 @@ function demo(): void {
 
   assert.deepEqual([...rankRatings(new Map([["a", 60], ["b", 90], ["c", 90]]))], [["a", -0.5], ["b", 0.25], ["c", 0.25]]);
 
+}
+
+function checkLabels(): void {
   const skip = 1, auto = 2;
   assert.equal(labelMovie({ tags: [skip], monitored: false, hasFile: false }, skip, auto), 0);
   assert.equal(labelMovie({ tags: [], monitored: true, hasFile: false }, skip, auto), 1);
@@ -820,13 +867,22 @@ function demo(): void {
   assert.equal(labelMovie({ tags: [auto], monitored: true, hasFile: false }, skip, auto), null, "a kept auto-add isn't the user's decision");
   assert.equal(labelMovie({ tags: [auto], monitored: false, hasFile: false }, skip, auto), 0, "an auto-add the user unmonitored is a skip");
 
+}
+
+function checkThresholds(model: TrainedModel): void {
   const t = model.thresholds;
   assert.equal(t.length, 10);
   for (let i = 1; i < t.length; i++) {
     assert.ok(t[i].recall <= t[i - 1].recall, "recall falls as the threshold rises");
   }
-  assert.ok(t[t.length - 1].precision >= t[0].precision, "a high threshold is at least as precise as a low one");
+  assert.ok(t.at(-1)!.precision >= t[0].precision, "a high threshold is at least as precise as a low one");
 
+  assert.equal(auc([{ s: 1, y: 1 }, { s: 0, y: 0 }]), 1);
+  assert.equal(auc([{ s: 0, y: 1 }, { s: 0, y: 0 }]), 0.5);
+
+}
+
+function checkRatings(): void {
   assert.deepEqual(
     ratingWeights([ex([], 1, 90), ex([], 1, 60), ex([], 1, 90), ex([], 1), ex([], 0)]),
     [1.25, 0.5, 1.25, 1, 1],
@@ -835,18 +891,17 @@ function demo(): void {
   // Same adds and skips; only the scene ratings say which of the two liked performers is liked more.
   const rated: Example[] = [];
   for (let i = 0; i < 60; i++) {
-    rated.push(ex(["p:loved", "s:shared"], 1, 95));
-    rated.push(ex(["p:meh", "s:shared"], 1, 60));
-    rated.push(ex(["p:loved", "p:meh", "s:other"], 0));
-    rated.push(ex(["s:other"], 0));
+    rated.push(ex(["p:loved", "s:shared"], 1, 95), ex(["p:meh", "s:shared"], 1, 60), ex(["p:loved", "p:meh", "s:other"], 0), ex(["s:other"], 0));
   }
   const rm = train(rated)!;
   assert.ok(rm.w.get("p:loved")! > rm.w.get("p:meh")!, "a highly rated add pulls its performers up more than a low-rated one");
   assert.ok((rm.ratingCorrelation ?? 0) > 0.5, `scores should track ratings on held-out adds, got ${rm.ratingCorrelation}`);
-  assert.equal(model.ratingCorrelation, undefined, "no ratings, no correlation");
   assert.equal(spearman([1, 2, 3], [10, 20, 30]), 1);
   assert.equal(spearman([1, 2, 3], [30, 20, 10]), -1);
 
+}
+
+function checkRecent(rows: Example[]): void {
   // The newest decisions are scored by a model that only saw the older ones.
   const day = (i: number) => new Date(Date.UTC(2026, 0, 1) + i * 86_400_000).toISOString();
   const dated = rows.map((r, i) => ({ ...r, at: day(i) }));
@@ -855,9 +910,9 @@ function demo(): void {
   assert.ok((recentAuc(changed) ?? 1) < 0.5, `a change of taste shows up as a low recent AUC, got ${recentAuc(changed)}`);
   assert.equal(recentAuc(rows), undefined, "undated decisions can't be split by time");
 
-  assert.equal(auc([{ s: 1, y: 1 }, { s: 0, y: 0 }]), 1);
-  assert.equal(auc([{ s: 0, y: 1 }, { s: 0, y: 0 }]), 0.5);
+}
 
+function checkFeatures(): void {
   const ops: Opinions = { performers: new Map([["P", { r: 0.4, rating: 90, favorite: true }]]), studios: new Map([["S", { r: -0.1, rating: 70, favorite: false }]]) };
   const fromMovie = movieFeatures({ id: 1, monitored: true, hasFile: false, studioForeignId: "S", studioTitle: "Studio", performerForeignIds: ["P", "Q"], performerNames: ["Pat", "Quinn"], genres: ["VR"] }, ops);
   const fromScene = sceneFeatures(
@@ -869,6 +924,19 @@ function demo(): void {
   );
   assert.deepEqual(fromMovie, fromScene, "Whisparr and StashDB scenes map to the same features, ratings and favourites");
   assert.deepEqual(fromMovie.map((x) => [x.n, x.rating, x.favorite]), [["Studio", 70, undefined], ["Pat", 90, true], ["Quinn", undefined, undefined]], "tags are not used");
+}
+
+function demo(): void {
+  const rows = sampleRows();
+  const model = train(rows)!;
+  checkScoring(rows, model);
+  checkSmoothing();
+  checkOpinions();
+  checkLabels();
+  checkThresholds(model);
+  checkRatings();
+  checkRecent(rows);
+  checkFeatures();
   console.log("preferenceScorer.ts self-check passed");
 }
 

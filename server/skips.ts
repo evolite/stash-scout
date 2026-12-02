@@ -83,7 +83,7 @@ export async function migrateLegacySkips(db: DatabaseSync, cfg: AppConfig, whisp
   let moved = 0;
   for (const row of rows) {
     try {
-      await skipScene(db, whisparr, row.id, row.ignored_at);
+      await skipScene(db, whisparr, row.id, row.ignored_at); // NOSONAR
       db.exec("BEGIN");
       try {
         db.prepare("INSERT OR IGNORE INTO ignored_scenes_migrated (id, ignored_at, migrated_at) VALUES (?, ?, ?)").run(row.id, row.ignored_at, new Date().toISOString());

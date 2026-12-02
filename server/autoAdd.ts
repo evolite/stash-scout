@@ -73,7 +73,8 @@ export function startAutoAdd(cfg: AppConfig, deps: AutoAddDeps): void {
         if ((failures.get(scene.id) ?? 0) >= MAX_FAILURES) continue;
         try {
           await deps.whisparr.addScene(scene.id, { auto: true }); // NOSONAR
-          console.log(`auto-monitor: "${scene.title ?? scene.id}"${score === null ? "" : ` (score ${score})`} → Whisparr`);
+          const scored = score === null ? "" : ` (score ${score})`;
+          console.log(`auto-monitor: "${scene.title ?? scene.id}"${scored} → Whisparr`);
         } catch (err) {
           failures.set(scene.id, (failures.get(scene.id) ?? 0) + 1);
           console.warn(`auto-monitor: failed to add ${scene.id}:`, (err as Error).message);
