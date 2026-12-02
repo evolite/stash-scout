@@ -1,13 +1,13 @@
 import { api } from "../api.js";
 
 const INPUT = "bg-surface-2 border border-line rounded px-3 py-2 text-sm";
-const BTN = "bg-accent text-white rounded px-4 py-2 text-sm font-medium hover:brightness-110 transition";
+const BTN = "bg-accent text-white rounded px-4 py-2.5 text-sm font-medium hover:brightness-110 transition";
 
 export function renderLoginView(mode: "off" | "local" | "oidc", onDone: () => void): HTMLElement {
   const wrap = document.createElement("div");
-  wrap.className = "min-h-screen flex items-center justify-center";
+  wrap.className = "min-h-dvh flex items-center justify-center p-4";
   const card = document.createElement("form");
-  card.className = "bg-surface border border-line rounded-lg p-6 flex flex-col gap-3 w-80";
+  card.className = "bg-surface border border-line rounded-lg p-6 flex flex-col gap-3 w-full max-w-80";
   const title = document.createElement("h1");
   title.className = "m-0 text-lg font-bold";
   title.textContent = "Stash Scout";
