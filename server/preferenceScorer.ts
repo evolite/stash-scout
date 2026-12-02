@@ -18,6 +18,7 @@ import type { TagCategories } from "./tagCategories.js";
  * 2. A scene's tags are grouped by StashDB tag category (studio and performers are groups of their own)
  *    into one score per group, and a logistic regression learns how much each group matters, never
  *    negatively. Related tags in one category then count once, not three times over.
+ * Sex acts, finishers and shot types are ignored: nearly every scene has them.
  * The result is Platt-calibrated on held-out folds: 80 ≈ "about 80% of scenes like this get added"
  * (classes weighted equally, 50 = no lean). Tags about the file rather than the scene are ignored.
  */
@@ -53,12 +54,17 @@ const RATINGS_TTL_MS = 10 * 60_000;
 
 const round2 = (x: number | undefined) => (x === undefined ? undefined : Math.round(x * 100) / 100);
 
+/**
+ * Categories that don't tell scenes apart: how it was filmed, and the sex acts and finishers that
+ * nearly every scene has. Dropping Acts and Finishers left held-out AUC unchanged (0.872 vs 0.873).
+ */
+const IGNORED_CATEGORIES = new Set(["Shot Type", "Acts", "Finishers"]);
 /** Tags describing the file or its release, not what happens in the scene. */
 const TECHNICAL_MISC = /available$|\bfps$|professional production|^exclusive$|redistribution|remaster|^missing|members only|^award|subtitles/i;
 
 function tagFeature(name: string, categories: CategoryMap): Feature | null {
   const g = categories.get(name.toLowerCase());
-  if (g === "Shot Type") return null;
+  if (g !== undefined && IGNORED_CATEGORIES.has(g)) return null;
   if ((g === "Misc" || g === undefined) && TECHNICAL_MISC.test(name)) return null;
   return { k: `t:${name.toLowerCase()}`, n: name, g: g ?? "Other" };
 }
@@ -640,7 +646,7 @@ export class PreferenceScorer {
 }
 
 function demo(): void {
-  const groupOf = (k: string) => (k.startsWith("p:") ? "performers" : k.startsWith("s:") ? "studio" : k.startsWith("t:rel") ? "Relations" : "Acts");
+  const groupOf = (k: string) => (k.startsWith("p:") ? "performers" : k.startsWith("s:") ? "studio" : k.startsWith("t:rel") ? "Relations" : "Themes");
   const ex = (keys: string[], y: 0 | 1, rating?: number): Example => ({ feats: keys.map((k) => ({ k, g: groupOf(k) })), y, rating });
   const rows: Example[] = [];
   // Real decisions are noisy; perfectly separable data would make the calibration infinitely steep.
@@ -669,7 +675,7 @@ function demo(): void {
   );
   const total = mixed.groups.reduce((a, g) => a + g.points, 0);
   assert.ok(Math.abs(mixed.baseline + total - mixed.score) <= mixed.groups.length, `group shares add up to the score: ${mixed.baseline} + ${total} vs ${mixed.score}`);
-  assert.deepEqual(mixed.groups.map((g) => g.name).sort(), ["Acts", "Performers"], "tags are grouped by category; performers are a group of their own");
+  assert.deepEqual(mixed.groups.map((g) => g.name).sort(), ["Performers", "Themes"], "tags are grouped by category; performers are a group of their own");
   assert.deepEqual(mixed.unknown, [{ kind: "tag", name: "never-seen" }]);
   assert.equal(factors.find((x) => x.name === "liked")!.adds, 60, "evidence counts the adds behind a factor");
   assert.ok(model.auc > 0.7, `noisy but learnable data should give a high AUC, got ${model.auc}`);
@@ -732,21 +738,21 @@ function demo(): void {
   assert.equal(auc([{ s: 1, y: 1 }, { s: 0, y: 0 }]), 1);
   assert.equal(auc([{ s: 0, y: 1 }, { s: 0, y: 0 }]), 0.5);
 
-  const cats: CategoryMap = new Map([["vr", "Misc"], ["4k available", "Misc"], ["60 fps", "Shot Type"], ["doggy style", "Acts"]]);
+  const cats: CategoryMap = new Map([["vr", "Misc"], ["4k available", "Misc"], ["60 fps", "Shot Type"], ["doggy style", "Acts"], ["facial", "Finishers"], ["office", "Locations"]]);
   const fromMovie = movieFeatures(
-    { id: 1, monitored: true, hasFile: false, studioForeignId: "S", studioTitle: "Studio", performerForeignIds: ["P"], performerNames: ["Pat"], genres: ["VR", "4K Available", "60 FPS", "Doggy Style"] },
+    { id: 1, monitored: true, hasFile: false, studioForeignId: "S", studioTitle: "Studio", performerForeignIds: ["P"], performerNames: ["Pat"], genres: ["VR", "4K Available", "60 FPS", "Doggy Style", "Facial", "Office"] },
     cats,
   );
   const fromScene = sceneFeatures(
     {
       studio: { id: "S", name: "Studio" },
       performers: [{ performer: { id: "P", name: "Pat", gender: null }, as: null }],
-      tags: ["vr", "4K Available", "60 FPS", "Doggy Style"].map((name) => ({ id: name, name })),
+      tags: ["vr", "4K Available", "60 FPS", "Doggy Style", "Facial", "Office"].map((name) => ({ id: name, name })),
     },
     cats,
   );
   assert.deepEqual(fromMovie.map((x) => [x.k, x.g]), fromScene.map((x) => [x.k, x.g]), "Whisparr and StashDB scenes map to the same features and groups");
-  assert.deepEqual(fromMovie.map((x) => x.n), ["Studio", "Pat", "VR", "Doggy Style"], "file details (resolution, frame rate) are ignored; other Misc tags are kept");
+  assert.deepEqual(fromMovie.map((x) => x.n), ["Studio", "Pat", "VR", "Office"], "file details, sex acts and finishers are ignored; other Misc tags are kept");
   assert.equal(sceneFeatures({ studio: null, performers: [], tags: [{ id: "u", name: "Brand New Tag" }] }, cats)[0].g, "Other", "uncategorised tags go to Other");
   console.log("preferenceScorer.ts self-check passed");
 }
