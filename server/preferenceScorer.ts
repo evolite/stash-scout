@@ -20,6 +20,10 @@ import type { LoggedScore } from "./decisionLog.js";
  * - the user's own rating and favourite in local Stash, the rating read against their other ratings.
  *   Unrated means unknown, never bad: nearly everything in the library is rated, so "has a rating"
  *   would only tell library from feed.
+ * Watch history from local Stash (plays, o-count and watch time per studio and performer, a scene's
+ * own plays left out, and plays weighting unrated adds) was tried on 2026-12-02 and dropped: AUC 0.814
+ * with or without it, input weights near 0, and scores still didn't follow watching (ρ 0.00). Plays do
+ * follow ratings (ρ 0.20, watch time 0.31), so the ratings already carry what they say.
  * A logistic regression with never-negative weights combines the six inputs, and the result is
  * Platt-calibrated on held-out folds: 80 ≈ "about 80% of scenes like this get added" (classes
  * weighted equally, 50 = no lean).
