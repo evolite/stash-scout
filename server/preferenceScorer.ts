@@ -59,7 +59,8 @@ interface LocalData {
   version: string;
 }
 
-const EMPTY_LOCAL: LocalData = { at: 0, sceneRatings: new Map(), opinions: NO_OPINIONS, version: "none" };
+/** How long to wait before asking an unreachable local Stash again, so page loads don't hammer it. */
+const LOCAL_RETRY_MS = 60_000;
 
 function toOpinions(raw: Map<string, Opinion>): Opinions["performers"] {
   const rated = new Map([...raw].flatMap(([id, o]) => (o.rating !== null ? [[id, o.rating] as [string, number]] : [])));
@@ -536,6 +537,8 @@ export class PreferenceScorer {
   private error?: string;
   private local: LocalData | null = null;
   private localLoading: Promise<void> | null = null;
+  private localError?: string;
+  private localFailedAt = 0;
   private opinions: Opinions = NO_OPINIONS;
 
   constructor(
@@ -544,11 +547,20 @@ export class PreferenceScorer {
     private readonly localStash: LocalStashClient,
   ) {}
 
-  /** Scene ratings and performer/studio opinions from local Stash. Served stale while a refetch runs; empty when unavailable. */
+  /** What the scorer needs and doesn't have: it learns from decisions in Whisparr and opinions in local Stash. */
+  private missingConnection(): string | null {
+    const missing = [!isWhisparrConfigured(this.cfg) && "Whisparr", !isLocalStashConfigured(this.cfg) && "local Stash"].filter(Boolean);
+    return missing.length ? `${missing.join(" and ")} ${missing.length > 1 ? "are" : "is"} not configured` : null;
+  }
+
+  /**
+   * Scene ratings and performer/studio opinions from local Stash, served stale while a refetch runs.
+   * Throws until the first read succeeds; after that a failed refetch keeps the last ratings.
+   */
   private async currentLocal(): Promise<LocalData> {
-    if (!isLocalStashConfigured(this.cfg)) return EMPTY_LOCAL;
     const stale = !this.local || Date.now() - this.local.at > RATINGS_TTL_MS;
-    if (stale && !this.localLoading) {
+    const backingOff = !this.local && Date.now() - this.localFailedAt < LOCAL_RETRY_MS;
+    if (stale && !backingOff && !this.localLoading) {
       this.localLoading = Promise.all([this.localStash.getRatings(), this.localStash.getOpinions()])
         .then(([sceneRatings, raw]) => {
           const opinions = { performers: toOpinions(raw.performers), studios: toOpinions(raw.studios) };
@@ -556,17 +568,27 @@ export class PreferenceScorer {
         })
         .catch((err: Error) => {
           console.warn("preference scorer: could not read local Stash ratings:", err.message);
-          this.local = { ...(this.local ?? EMPTY_LOCAL), at: Date.now() };
+          this.localError = err.message;
+          this.localFailedAt = Date.now();
+          if (this.local) this.local = { ...this.local, at: Date.now() };
         })
         .finally(() => (this.localLoading = null));
     }
     if (!this.local && this.localLoading) await this.localLoading;
-    return this.local ?? EMPTY_LOCAL;
+    if (!this.local) throw new Error(`local Stash is not reachable (${this.localError ?? "no response"})`);
+    return this.local;
   }
 
   /** Retrains only when the decisions in Whisparr changed (skip, undo, add, unmonitor, auto-add). */
   private async refresh(): Promise<void> {
-    if (!this.cfg.preferenceScoring || !isWhisparrConfigured(this.cfg)) return;
+    if (!this.cfg.preferenceScoring) return;
+    if (this.missingConnection()) {
+      // Without both connections there's nothing honest to score with, so scores disappear.
+      this.model = null;
+      this.trainedOn = "";
+      this.local = null;
+      return;
+    }
     try {
       const [movies, skipTag, autoTag, local] = await Promise.all([
         this.whisparr.getMovies(),
@@ -653,7 +675,8 @@ export class PreferenceScorer {
     const autoAddMinScore = this.cfg.autoAddMinScore ?? null;
     const sortPages = !!this.cfg.preferenceSortPages;
     if (!enabled) return { enabled, state: "off", ...this.counts, autoAddMinScore, sortPages };
-    if (!isWhisparrConfigured(this.cfg)) return { enabled, state: "unavailable", adds: 0, skips: 0, removed: 0, rated: 0, opinions: { performers: 0, studios: 0 }, autoAddMinScore, sortPages, error: "Whisparr is not configured" };
+    const missing = this.missingConnection();
+    if (missing) return { enabled, state: "unavailable", adds: 0, skips: 0, removed: 0, rated: 0, opinions: { performers: 0, studios: 0 }, autoAddMinScore, sortPages, error: missing };
     await this.refresh();
     if (this.error && !this.model) return { enabled, state: "unavailable", ...this.counts, autoAddMinScore, sortPages, error: this.error };
     if (!this.model) return { enabled, state: this.training ? "training" : "not-enough-data", ...this.counts, autoAddMinScore, sortPages };

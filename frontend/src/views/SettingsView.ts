@@ -148,7 +148,7 @@ function preferenceStatusText(st: PreferenceStatus): string {
     case "not-enough-data":
       return `Needs at least 20 adds and 20 skips (has ${st.adds} and ${st.skips}).`;
     case "unavailable":
-      return `Unavailable: ${st.error ?? "Whisparr is not reachable"}.`;
+      return `Unavailable: ${st.error ?? "Whisparr or local Stash is not reachable"}.`;
   }
 }
 
@@ -279,7 +279,7 @@ function renderPreferencePanel(): HTMLElement {
   const hint = document.createElement("p");
   hint.className = "m-0 text-xs text-muted";
   hint.textContent =
-    "Scores every scene 0–100 on how likely you are to add it rather than skip it, from the studio and performers: how often you've added or skipped them, and how you've rated or favourited them in local Stash. Tags aren't used: adds and skips share most of them. 50 means no lean; scenes at 30 or below are dimmed. Hover a score to see why. Scenes you added and later removed count as skips; auto-added scenes you kept don't count.";
+    "Scores every scene 0–100 on how likely you are to add it rather than skip it, from the studio and performers: how often you've added or skipped them, and how you've rated or favourited them in local Stash. Needs both Whisparr and local Stash. Tags aren't used: adds and skips share most of them. 50 means no lean; scenes at 30 or below are dimmed. Hover a score to see why. Scenes you added and later removed count as skips; auto-added scenes you kept don't count.";
   const row = document.createElement("label");
   row.className = "flex items-center gap-2 text-sm";
   const checkbox = document.createElement("input");
