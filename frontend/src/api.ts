@@ -23,7 +23,6 @@ export interface PreferenceStatus {
   /** Performers in your decisions whose looks are known. */
   looks: number;
   autoAddMinScore: number | null;
-  sortPages: boolean;
   error?: string;
 }
 
@@ -101,6 +100,8 @@ export interface SceneFilter {
   per_page?: number;
   /** A list with a known end, e.g. the top 100 of a chart; the server can then order it by score as a whole. */
   limit?: number;
+  /** With `limit`: order the whole list by preference score (Best first). */
+  rank?: "1";
 }
 
 export type SavedFilter = BaseSavedFilter<SceneFilter>;
@@ -168,10 +169,10 @@ export const api = {
     req<{ count: number; scenes: Scene[]; approximateCount?: boolean }>(`/api/scenes?${qs(filter)}${hideParam()}${refresh ? "&refresh=1" : ""}`),
   randomScenes: (filter: SceneFilter, refresh = false) =>
     req<{ count: number; scenes: Scene[]; approximateCount?: boolean }>(`/api/scenes/random?${qs(filter)}${hideParam()}${refresh ? "&refresh=1" : ""}`),
-  subscribedFeed: (page: number, perPage: number, window: "week" | "month" | "year", source?: string, showInLibrary = false, refresh = false) => {
+  subscribedFeed: (page: number, perPage: number, window: "week" | "month" | "year", source?: string, showInLibrary = false, refresh = false, rank = false) => {
     const sourceParam = source ? `&source=${encodeURIComponent(source)}` : "";
     return req<{ count: number; scenes: Scene[]; approximateCount?: boolean }>(
-      `/api/subscribed-feed?page=${page}&per_page=${perPage}&window=${window}${sourceParam}${showInLibrary ? "&unadded=0" : ""}${hideParam()}${refresh ? "&refresh=1" : ""}`,
+      `/api/subscribed-feed?page=${page}&per_page=${perPage}&window=${window}${sourceParam}${showInLibrary ? "&unadded=0" : ""}${hideParam()}${refresh ? "&refresh=1" : ""}${rank ? "&rank=1" : ""}`,
     );
   },
   queryPerformers: (filter: PerformerFilter, refresh = false) =>
@@ -251,12 +252,6 @@ export const api = {
   preferenceScoring: () => req<PreferenceStatus>(`/api/settings/preference-scoring`),
   setPreferenceScoring: (enabled: boolean) =>
     req<PreferenceStatus>(`/api/settings/preference-scoring`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ enabled }),
-    }),
-  setPreferenceSort: (enabled: boolean) =>
-    req<PreferenceStatus>(`/api/settings/preference-sort`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ enabled }),

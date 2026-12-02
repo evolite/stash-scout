@@ -100,7 +100,8 @@ function stackedBar(label: string, color: string, parts: { name: string; n: numb
   row.appendChild(el("span", "text-muted", label));
   const w = 400;
   const h = 30;
-  const root = svg("svg", { viewBox: `0 0 ${w} ${h}`, class: "w-full h-auto", role: "img", "aria-label": `${label}: ${parts.map((p) => `${p.n} ${p.name}`).join(", ")}` });
+  const named = parts.map((p) => p.n + " " + p.name);
+  const root = svg("svg", { viewBox: `0 0 ${w} ${h}`, class: "w-full h-auto", role: "img", "aria-label": `${label}: ${named.join(", ")}` });
   const total = parts.reduce((a, p) => a + p.n, 0);
   const scale = (w - 4) / Math.max(1, max);
   let x = 0;
@@ -110,7 +111,7 @@ function stackedBar(label: string, color: string, parts: { name: string; n: numb
     root.appendChild(withTitle(svg("rect", { x, y: 2, width: bw, height: 14, rx: 4, fill: color, "fill-opacity": i === 0 ? 1 : SOFT }), `${p.n} ${p.name}`));
     x += bw + 2;
   });
-  root.appendChild(svg("text", { x: 0, y: h - 4, fill: INK.muted, "font-size": 10 }, `${total} · ${parts.map((p) => `${p.n} ${p.name}`).join(" · ")}`));
+  root.appendChild(svg("text", { x: 0, y: h - 4, fill: INK.muted, "font-size": 10 }, [String(total), ...named].join(" · ")));
   row.appendChild(root);
   return row;
 }
@@ -419,18 +420,15 @@ export function renderPreferencePanel(initial: Promise<PreferenceStatus>): HTMLE
   panel.appendChild(el("h3", "m-0 text-sm font-semibold", "Preference Scorer"));
   panel.appendChild(el("p", "m-0 text-xs text-muted", "Scores every scene 0–100 on how likely you are to add it rather than skip it. Needs Whisparr and local Stash."));
   const show = toggle("Show preference scores", "A score chip on every scene card.");
-  const sort = toggle("Sort by preference scores", "Charts (the top 100) and the subscribed feed (first 300 of a week, 120 of a month or year) are sorted as a whole; other pages page by page.");
   const status = el("p", "m-0 text-xs text-muted", "Loading…");
   const body = el("div", "flex flex-col gap-3");
   const gate = renderAutoAddGate();
-  panel.append(show.row, sort.row, status, howItWorks(), body, gate.el);
+  panel.append(show.row, status, howItWorks(), body, gate.el);
 
   let poll: ReturnType<typeof setTimeout> | undefined;
   const render = (st: PreferenceStatus) => {
     show.box.checked = st.enabled;
     show.box.disabled = false;
-    sort.box.checked = st.sortPages;
-    sort.box.disabled = !st.enabled;
     const text = stateText(st);
     status.textContent = text ?? "";
     status.hidden = text === null;
@@ -459,7 +457,6 @@ export function renderPreferencePanel(initial: Promise<PreferenceStatus>): HTMLE
       }
     });
   onToggle(show.box, (on) => api.setPreferenceScoring(on), "Updating…");
-  onToggle(sort.box, (on) => api.setPreferenceSort(on), "Saving…");
   void initial.then(render, (err: Error) => (status.textContent = err.message));
   return panel;
 }

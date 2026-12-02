@@ -1,15 +1,17 @@
-import type { AppConfig } from "./config.js";
+import { isWhisparrConfigured, type AppConfig } from "./config.js";
 import type { LocalStashClient } from "./localStashClient.js";
 import type { WhisparrClient } from "./whisparrClient.js";
 import type { Scene } from "../shared/types.js";
 import { getSceneStatus } from "./stateMachine.js";
 import { capMap } from "./cacheUtil.js";
+import { STASHDB_CACHE_TTL_MS } from "./stashdbClient.js";
 import { strict as assert } from "node:assert";
 
 const ALREADY_ADDED_KINDS = new Set(["in-stash", "monitored", "previously-added", "downloading", "skipped"]);
 const RAW_PAGE_SIZE = 40;
 const SCAN_BUDGET = Number(process.env.STASHDB_FILTER_SCAN_BUDGET ?? 5);
-const CURSOR_TTL_MS = 5 * 60_000;
+/** Crawled lists are kept as long as StashDB answers are; Refresh starts over. */
+const CURSOR_TTL_MS = STASHDB_CACHE_TTL_MS;
 const CURSOR_MAX_ENTRIES = 200;
 
 export type Orientation = "gay" | "lesbian" | "straight";
@@ -106,7 +108,10 @@ export async function fetchFilteredPage(
     cursors.set(cacheKey, entry);
     capMap(cursors, CURSOR_MAX_ENTRIES);
   }
-  const unexcluded = (list: Scene[]) => (opts.excludeIds?.size ? list.filter((s) => !opts.excludeIds!.has(s.id)) : list);
+  // A cursor outlives the statuses it was crawled with: drop what has since been added, from memory.
+  const added = opts.requireUnadded && isWhisparrConfigured(cfg) && clients.whisparr ? await clients.whisparr.sceneIndex().catch(() => null) : null;
+  const unexcluded = (list: Scene[]) =>
+    opts.excludeIds?.size || added?.size ? list.filter((s) => !opts.excludeIds?.has(s.id) && !added?.has(s.id)) : list;
   const visible = () => unexcluded(entry!.visible);
 
   if (entry.ranked && rank) return rankedPage(unexcluded(entry.ranked), skip, perPage);

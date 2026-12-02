@@ -1,4 +1,4 @@
-import { extraHeaders, type AppConfig } from "./config.js";
+import { extraHeaders, isWhisparrConfigured, type AppConfig } from "./config.js";
 
 export interface WhisparrScene {
   id: number;
@@ -46,13 +46,21 @@ export interface WhisparrQueueItem {
   trackedDownloadState?: string;
 }
 
-const MOVIE_CACHE_TTL_MS = 30_000;
+/**
+ * The scene list only changes through stash-scout's own writes, which patch it in place, so it is
+ * refetched once a day (or on Refresh). An expired list keeps serving while the new one loads.
+ */
+const MOVIE_CACHE_TTL_MS = 24 * 3_600_000;
+const MOVIE_RETRY_MS = 60_000;
 const QUEUE_CACHE_TTL_MS = 5_000;
 
 const FETCH_TIMEOUT_MS = 15_000;
 
 export class WhisparrClient {
   private movieListCache?: { fetchedAt: number; promise: Promise<WhisparrScene[]> };
+  private movieRefetch?: Promise<void>;
+  /** Bumped by every in-place patch, so a refetch that raced a write doesn't drop it. */
+  private movieWrites = 0;
   private queueCache?: { fetchedAt: number; promise: Promise<WhisparrQueueItem[]> };
   private movieIndex?: { list: WhisparrScene[]; byKey: Map<string, WhisparrScene>; byId: Map<number, WhisparrScene> };
   private queueIndex?: { list: WhisparrQueueItem[]; byMovieId: Map<number, WhisparrQueueItem> };
@@ -83,16 +91,56 @@ export class WhisparrClient {
   }
 
   private getMovieList(): Promise<WhisparrScene[]> {
-    const now = Date.now();
-    if (this.movieListCache && now - this.movieListCache.fetchedAt < MOVIE_CACHE_TTL_MS) {
-      return this.movieListCache.promise;
-    }
+    const cache = this.movieListCache;
+    if (!cache) return this.fetchMovieList();
+    if (Date.now() - cache.fetchedAt >= MOVIE_CACHE_TTL_MS) this.refetchMovieList();
+    return cache.promise;
+  }
+
+  private fetchMovieList(): Promise<WhisparrScene[]> {
     const promise = this.request<WhisparrScene[]>("/movie").catch((err) => {
-      this.movieListCache = undefined;
+      if (this.movieListCache?.promise === promise) this.movieListCache = undefined;
       throw err;
     });
-    this.movieListCache = { fetchedAt: now, promise };
+    this.movieListCache = { fetchedAt: Date.now(), promise };
     return promise;
+  }
+
+  /** Loads a fresh list in the background and swaps it in; the current one keeps serving meanwhile. */
+  private refetchMovieList(): void {
+    if (this.movieRefetch) return;
+    const writes = this.movieWrites;
+    this.movieRefetch = this.request<WhisparrScene[]>("/movie")
+      .then((list) => {
+        // A write landed while this was loading and may be missing from it: keep the patched list, retry soon.
+        if (this.movieWrites !== writes) return this.retryMoviesSoon();
+        this.movieListCache = { fetchedAt: Date.now(), promise: Promise.resolve(list) };
+      })
+      .catch((err: Error) => {
+        console.warn("whisparr: could not refresh the scene list:", err.message);
+        this.retryMoviesSoon();
+      })
+      .finally(() => (this.movieRefetch = undefined));
+  }
+
+  private retryMoviesSoon(): void {
+    if (this.movieListCache) this.movieListCache.fetchedAt = Date.now() - MOVIE_CACHE_TTL_MS + MOVIE_RETRY_MS;
+  }
+
+  /** Rereads the scene list now (the Refresh buttons), to pick up changes made outside stash-scout. */
+  async refreshMovies(): Promise<void> {
+    if (!isWhisparrConfigured(this.cfg)) return;
+    if (!this.movieListCache) {
+      await this.fetchMovieList().catch(() => undefined);
+      return;
+    }
+    this.refetchMovieList();
+    await this.movieRefetch;
+  }
+
+  /** Every scene Whisparr has, by StashDB id: all of them count as already added. */
+  async sceneIndex(): Promise<ReadonlyMap<string, WhisparrScene>> {
+    return (await this.getMovieIndex()).byKey;
   }
 
   async getSceneByStashId(stashId: string): Promise<WhisparrScene | null> {
@@ -115,6 +163,7 @@ export class WhisparrClient {
   }
 
   private async patchMovie(movie: WhisparrScene) {
+    this.movieWrites++;
     const cache = this.movieListCache;
     if (!cache) return;
     const list = await cache.promise.catch(() => undefined);
@@ -292,6 +341,7 @@ export class WhisparrClient {
   }
 
   private async dropMovie(movieId: number) {
+    this.movieWrites++;
     const cache = this.movieListCache;
     if (!cache) return;
     const list = await cache.promise.catch(() => undefined);

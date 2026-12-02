@@ -26,9 +26,10 @@ async function gql<T>(url: string, apiKey: string, query: string, variables: unk
   return json.data as T;
 }
 
-const SCENE_ID_CACHE_TTL_MS = 5 * 60_000;
+// Scenes reach local Stash through Whisparr, which already marks them added, so these can be long.
+const SCENE_ID_CACHE_TTL_MS = 24 * 3_600_000;
 const SCENE_ID_CACHE_MAX_ENTRIES = 2000;
-const NOT_FOUND_TTL_MS = 30_000;
+const NOT_FOUND_TTL_MS = 3_600_000;
 const BATCH_MAX = 50;
 const sceneIdCache = new Map<string, { at: number; promise: Promise<string | null> }>();
 

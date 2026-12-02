@@ -125,7 +125,12 @@ function throttle(): Promise<void> {
   return run;
 }
 
-const CACHE_TTL_MS = 20_000;
+/**
+ * StashDB changes slowly, so answers are kept for hours while browsing; Refresh always rereads.
+ * Shared by the crawled lists below, which are built from these answers.
+ */
+export const STASHDB_CACHE_TTL_MS = 6 * 3_600_000;
+const CACHE_TTL_MS = STASHDB_CACHE_TTL_MS;
 const RESPONSE_CACHE_MAX_ENTRIES = 1000;
 const responseCache = new Map<string, { at: number; expiresAt: number; data: unknown }>();
 const inflight = new Map<string, Promise<unknown>>();
@@ -175,7 +180,7 @@ async function gql<T>(
   return run;
 }
 
-const EXCLUDE_CACHE_TTL_MS = 5 * 60_000;
+const EXCLUDE_CACHE_TTL_MS = STASHDB_CACHE_TTL_MS;
 const SCENE_SCAN_BUDGET = Number(process.env.STASHDB_SCENE_SCAN_BUDGET ?? 5);
 interface ExcludeCacheEntry {
   scenes: Scene[];
@@ -209,7 +214,7 @@ interface RandomWindowEntry {
 }
 const randomWindowCache = new Map<string, RandomWindowEntry>();
 
-const MERGED_FEED_TTL_MS = 5 * 60_000;
+const MERGED_FEED_TTL_MS = STASHDB_CACHE_TTL_MS;
 const MAX_MERGE_ROUNDS = 3;
 interface MergedFeedEntry {
   merged: Scene[];

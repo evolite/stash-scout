@@ -771,7 +771,6 @@ export interface PreferenceStatus {
   /** Performers in your decisions whose looks are known. */
   looks: number;
   autoAddMinScore: number | null;
-  sortPages: boolean;
   error?: string;
 }
 
@@ -926,18 +925,17 @@ export class PreferenceScorer {
   async status({ wait = true }: { wait?: boolean } = {}): Promise<PreferenceStatus> {
     const enabled = !!this.cfg.preferenceScoring;
     const autoAddMinScore = this.cfg.autoAddMinScore ?? null;
-    const sortPages = !!this.cfg.preferenceSortPages;
     const live = { liveAuc: round2(this.live.auc), liveDecisions: this.live.n };
-    if (!enabled) return { enabled, state: "off", ...this.counts, ...live, autoAddMinScore, sortPages };
+    if (!enabled) return { enabled, state: "off", ...this.counts, ...live, autoAddMinScore };
     const missing = this.missingConnection();
-    if (missing) return { enabled, state: "unavailable", adds: 0, skips: 0, removed: 0, rated: 0, inApp: 0, looks: 0, liveDecisions: 0, opinions: { performers: 0, studios: 0 }, autoAddMinScore, sortPages, error: missing };
+    if (missing) return { enabled, state: "unavailable", adds: 0, skips: 0, removed: 0, rated: 0, inApp: 0, looks: 0, liveDecisions: 0, opinions: { performers: 0, studios: 0 }, autoAddMinScore, error: missing };
     if (wait || !this.model) await this.refresh();
     else void this.refresh();
     const liveNow = { liveAuc: round2(this.live.auc), liveDecisions: this.live.n };
-    if (this.error && !this.model) return { enabled, state: "unavailable", ...this.counts, ...liveNow, autoAddMinScore, sortPages, error: this.error };
-    if (!this.model) return { enabled, state: this.training ? "training" : "not-enough-data", ...this.counts, ...liveNow, autoAddMinScore, sortPages };
+    if (this.error && !this.model) return { enabled, state: "unavailable", ...this.counts, ...liveNow, autoAddMinScore, error: this.error };
+    if (!this.model) return { enabled, state: this.training ? "training" : "not-enough-data", ...this.counts, ...liveNow, autoAddMinScore };
     const m = this.model;
-    return { enabled, state: "ready", ...this.counts, ...liveNow, auc: round2(m.auc), ratingCorrelation: round2(m.ratingCorrelation), recentAuc: round2(m.recentAuc), recentInApp: m.recentInApp, thresholds: m.thresholds, weights: Object.fromEntries([...m.beta].map(([k, v]) => [k, round2(v)!])), histogram: m.histogram, autoAddMinScore, sortPages };
+    return { enabled, state: "ready", ...this.counts, ...liveNow, auc: round2(m.auc), ratingCorrelation: round2(m.ratingCorrelation), recentAuc: round2(m.recentAuc), recentInApp: m.recentInApp, thresholds: m.thresholds, weights: Object.fromEntries([...m.beta].map(([k, v]) => [k, round2(v)!])), histogram: m.histogram, autoAddMinScore };
   }
 
   /** Names the current model, so a logged score says which model gave it; null without one. */
@@ -985,9 +983,6 @@ export class PreferenceScorer {
       const preference = scoreFeatures(model, sceneFeatures(s, this.opinions));
       return preference ? { ...s, preference } : s;
     });
-    if (this.cfg.preferenceSortPages) {
-      scenes.sort((a, b) => (b.preference?.score ?? -1) - (a.preference?.score ?? -1));
-    }
     return { ...result, scenes };
   }
 }

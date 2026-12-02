@@ -160,12 +160,6 @@ export function settingsRouter(cfg: AppConfig, localStash: LocalStashClient, whi
     res.json(await scorer.status());
   });
 
-  router.put("/settings/preference-sort", saveLimiter, async (req, res) => {
-    if (typeof req.body.enabled !== "boolean") return res.status(400).json({ error: "enabled must be a boolean" });
-    await updateConfig(cfg, { preferenceSortPages: req.body.enabled });
-    res.json(await scorer.status());
-  });
-
   router.put("/settings/auto-add-threshold", saveLimiter, async (req, res) => {
     const v = req.body.minScore;
     const valid = v === null || (Number.isInteger(v) && v >= 50 && v <= 95 && v % 5 === 0);
