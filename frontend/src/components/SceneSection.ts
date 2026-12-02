@@ -34,7 +34,7 @@ export function renderSceneSection(opts: {
 }): { element: HTMLElement; reset: () => void; refresh: () => Promise<void> } {
   const element = document.createElement("div");
   const grid = document.createElement("div");
-  grid.className = "grid gap-4 grid-cols-[repeat(auto-fill,minmax(240px,1fr))]";
+  grid.className = "grid gap-2 grid-cols-2 sm:gap-4 sm:grid-cols-[repeat(auto-fill,minmax(240px,1fr))]";
   const paginationEl = document.createElement("div");
   element.appendChild(grid);
   element.appendChild(paginationEl);

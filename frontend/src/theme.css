@@ -9,7 +9,6 @@
   body {
     @apply m-0 bg-bg text-text;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    min-width: 960px;
   }
 
   a {
@@ -28,6 +27,13 @@
     @apply bg-black/20 border-0 text-text rounded px-2 py-1.5;
     box-shadow: inset 0 0 0 1px rgba(16, 22, 26, 0.3);
     font: inherit;
+  }
+
+  /* iOS zooms into any field under 16px when it gets focus. */
+  @media (max-width: 767px) {
+    input, select, textarea {
+      font-size: 16px !important;
+    }
   }
 
   a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
@@ -90,10 +96,31 @@ html.sfw .SceneCard-text {
     background: rgba(219, 55, 55, 0.35);
     border-color: rgba(219, 55, 55, 0.7);
   }
+  /* Without a mouse there is no hover: the actions stay visible and big enough to tap. */
+  @media (hover: none) {
+    .SceneCard-hover {
+      @apply opacity-100;
+    }
+    .SceneCard-hover button {
+      @apply w-9 h-9;
+    }
+  }
+
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
 
   .SettingsField {
-    @apply grid items-center gap-2;
-    grid-template-columns: 92px 1fr;
+    @apply grid items-center gap-x-2 gap-y-1;
+    grid-template-columns: 1fr;
+  }
+  @media (min-width: 640px) {
+    .SettingsField {
+      grid-template-columns: 92px 1fr;
+    }
   }
   .SettingsField span {
     @apply text-xs text-muted;

@@ -249,3 +249,42 @@ export function savedRow(opts: {
   row.appendChild(del);
   return row;
 }
+
+const PHONE = "(max-width: 767px)";
+
+/**
+ * On phones the filter sidebar folds away behind a "Filters" button above the results; from `md` up it
+ * is always shown beside them. `close` folds it after an Apply and brings the results into view.
+ */
+export function collapsibleFilters(sidebarCol: HTMLElement, startOpen: boolean): { el: HTMLElement; close: (results: HTMLElement) => void } {
+  const wrap = document.createElement("div");
+  wrap.className = "flex flex-col gap-2 min-w-0";
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = `md:hidden ${GHOST_BTN} w-full flex items-center justify-between`;
+  const label = document.createElement("span");
+  label.textContent = "Filters";
+  const chevron = document.createElement("span");
+  chevron.className = "text-muted transition-transform";
+  chevron.textContent = "▾";
+  btn.append(label, chevron);
+  sidebarCol.classList.add("md:block");
+  wrap.append(btn, sidebarCol);
+
+  function setOpen(open: boolean) {
+    sidebarCol.classList.toggle("hidden", !open);
+    chevron.classList.toggle("rotate-180", open);
+    btn.setAttribute("aria-expanded", String(open));
+  }
+  btn.addEventListener("click", () => setOpen(sidebarCol.classList.contains("hidden")));
+  setOpen(startOpen);
+
+  return {
+    el: wrap,
+    close(results) {
+      if (!matchMedia(PHONE).matches) return;
+      setOpen(false);
+      results.scrollIntoView({ block: "start" });
+    },
+  };
+}

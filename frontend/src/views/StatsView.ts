@@ -14,7 +14,7 @@ function el(tag: string, className: string, text?: string): HTMLElement {
 const fmt = (n: number) => n.toLocaleString();
 
 function renderHero(s: StatsSummary): HTMLElement {
-  const card = el("div", `${CARD} p-5 flex flex-col gap-4`);
+  const card = el("div", `${CARD} p-4 sm:p-5 flex flex-col gap-4`);
   const top = el("div", "flex items-end justify-between gap-4 flex-wrap");
   const left = el("div", "flex flex-col gap-1");
   left.appendChild(el("h4", SECTION_LABEL, "In Whisparr"));

@@ -58,6 +58,9 @@ function renderRankToggle(isOn: () => boolean, set: (on: boolean) => void): HTML
   return wrap;
 }
 
+/** Wraps on desktop; on phones one row you swipe through, so a long list doesn't push the scenes down. */
+const CHIP_BAR = "flex gap-1.5 mb-3 overflow-x-auto no-scrollbar -mx-3 px-3 md:mx-0 md:px-0 md:flex-wrap md:overflow-visible [&>*]:shrink-0";
+
 export function renderSubscribedView(): HTMLElement {
   const container = document.createElement("div");
   container.className = "flex flex-col gap-3";
@@ -102,7 +105,7 @@ export function renderSubscribedView(): HTMLElement {
   feedWrap.appendChild(subTabs);
 
   const sourceChipBar = document.createElement("div");
-  sourceChipBar.className = "flex gap-1.5 flex-wrap mb-3";
+  sourceChipBar.className = CHIP_BAR;
   feedWrap.appendChild(sourceChipBar);
 
   function renderSourceChips(names: string[]) {
@@ -188,7 +191,7 @@ export function renderSubscribedView(): HTMLElement {
 
   let subscribedFilters: SavedFilter[] = [];
   const trendingChipBar = document.createElement("div");
-  trendingChipBar.className = "flex gap-1.5 flex-wrap mb-3";
+  trendingChipBar.className = CHIP_BAR;
   trendingWrap.appendChild(trendingChipBar);
 
   function renderTrendingChips() {

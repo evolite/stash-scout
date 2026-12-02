@@ -47,7 +47,7 @@ function versionLine(info: VersionInfo): string {
 }
 
 export function renderAboutPanel(): HTMLElement {
-  const panel = el("section", "p-5 flex flex-col gap-4");
+  const panel = el("section", "p-4 sm:p-5 flex flex-col gap-4");
   panel.append(el("h3", "m-0 text-sm font-semibold", "Version & changelog"));
 
   const status = el("div", "flex items-center justify-between gap-3");

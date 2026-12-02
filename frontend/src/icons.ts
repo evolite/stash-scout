@@ -54,3 +54,34 @@ export function iconPlay(): SVGSVGElement {
 export function iconUndo(): SVGSVGElement {
   return svg(["M6 3L3 6l3 3", "M3 6h6.5a3.5 3.5 0 0 1 0 7H6"], "0 0 16 16", 16);
 }
+
+/** Bottom tab bar and mobile menu icons: drawn on the same 16-unit grid, shown at 20px. */
+const NAV_ICON_SIZE = 20;
+
+export function iconFeed(): SVGSVGElement {
+  return svg(["M3 3.5h10", "M3 8h10", "M3 12.5h6"], undefined, NAV_ICON_SIZE);
+}
+
+export function iconBookmark(): SVGSVGElement {
+  return svg(["M4.5 2.5h7v11L8 10.5l-3.5 3z"], undefined, NAV_ICON_SIZE);
+}
+
+export function iconFilm(): SVGSVGElement {
+  return svg(["M2.5 3.5h11v9h-11z", "M2.5 6.5h11", "M5.5 3.5v3", "M10.5 3.5v3"], undefined, NAV_ICON_SIZE);
+}
+
+export function iconPerson(): SVGSVGElement {
+  return svg(["M8 2.5a2.75 2.75 0 1 1 0 5.5a2.75 2.75 0 1 1 0-5.5z", "M3 13.5c.6-2.4 2.6-3.75 5-3.75s4.4 1.35 5 3.75"], undefined, NAV_ICON_SIZE);
+}
+
+export function iconBuilding(): SVGSVGElement {
+  return svg(["M3.5 13.5v-10h6v10", "M9.5 6.5h3v7", "M2 13.5h12", "M5.5 6h2", "M5.5 9h2"], undefined, NAV_ICON_SIZE);
+}
+
+export function iconChart(): SVGSVGElement {
+  return svg(["M3 13.5v-4", "M8 13.5v-10", "M13 13.5v-7"], undefined, NAV_ICON_SIZE);
+}
+
+export function iconMenu(): SVGSVGElement {
+  return svg(["M2.5 4h11", "M2.5 8h11", "M2.5 12h11"], undefined, NAV_ICON_SIZE);
+}

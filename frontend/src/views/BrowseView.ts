@@ -3,7 +3,7 @@ import { renderFilterSidebar } from "../components/FilterSidebar.js";
 import { renderSceneCard, hidePreview } from "../components/SceneCard.js";
 import { renderSkeletonGrid } from "../components/SkeletonGrid.js";
 import { renderPagination } from "../components/Pagination.js";
-import { emptyState } from "../components/filterControls.js";
+import { collapsibleFilters, emptyState } from "../components/filterControls.js";
 import { isInLibraryMode, type Tab } from "../components/Navbar.js";
 import { getState, getSubscriptionMode, setSubscriptionMode } from "../viewState.js";
 
@@ -18,14 +18,16 @@ function textState(message: string): HTMLElement {
 
 export function renderBrowseView(navigate: (tab: Tab) => void): HTMLElement {
   const container = document.createElement("div");
-  container.className = "grid gap-6 items-start grid-cols-[260px_1fr]";
-
-  const sidebarCol = document.createElement("div");
-  const contentCol = document.createElement("div");
-  container.appendChild(sidebarCol);
-  container.appendChild(contentCol);
+  container.className = "grid gap-4 md:gap-6 items-start md:grid-cols-[260px_1fr]";
 
   const st = getState<{ filter?: SceneFilter; name: string }>("browse", { name: "" });
+  const sidebarCol = document.createElement("div");
+  const contentCol = document.createElement("div");
+  contentCol.className = "min-w-0 scroll-mt-14";
+  const filters = collapsibleFilters(sidebarCol, !st.filter);
+  container.appendChild(filters.el);
+  container.appendChild(contentCol);
+
   let filter: SceneFilter = st.filter ?? { page: 1, per_page: PER_PAGE, sort: "DATE", direction: "DESC" };
   let statuses: Record<string, SceneStatus> = {};
   let pollTimer: ReturnType<typeof setInterval> | undefined;
@@ -68,6 +70,7 @@ export function renderBrowseView(navigate: (tab: Tab) => void): HTMLElement {
 
   function applyFilter(next: SceneFilter) {
     filter = { ...filter, ...next };
+    filters.close(contentCol);
     void load();
   }
 
@@ -183,7 +186,7 @@ export function renderBrowseView(navigate: (tab: Tab) => void): HTMLElement {
       statuses = {};
       contentCol.innerHTML = "";
       const grid = document.createElement("div");
-      grid.className = "SceneGrid grid gap-4 grid-cols-[repeat(auto-fill,minmax(240px,1fr))]";
+      grid.className = "SceneGrid grid gap-2 grid-cols-2 sm:gap-4 sm:grid-cols-[repeat(auto-fill,minmax(240px,1fr))]";
       contentCol.appendChild(grid);
       contentCol.appendChild(buildPagination(count, !!approximateCount));
       renderGrid(scenes);

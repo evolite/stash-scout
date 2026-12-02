@@ -1,19 +1,19 @@
 import { api } from "../api.js";
-import { iconUndo } from "../icons.js";
+import { iconBookmark, iconBuilding, iconChart, iconFeed, iconFilm, iconMenu, iconPerson, iconUndo } from "../icons.js";
 import { restoreSkipped } from "../skipUndo.js";
 
 export type Tab = "browse" | "subscribed" | "subscriptions" | "performers" | "studios" | "stats" | "settings";
 
-const LEFT_TABS: { id: Tab; label: string }[] = [
-  { id: "subscribed", label: "Feed" },
-  { id: "subscriptions", label: "Subscriptions" },
-  { id: "browse", label: "Scenes" },
-  { id: "performers", label: "Performers" },
-  { id: "studios", label: "Studios" },
-  { id: "stats", label: "Stats" },
+const LEFT_TABS: { id: Tab; label: string; short: string; icon: () => SVGSVGElement }[] = [
+  { id: "subscribed", label: "Feed", short: "Feed", icon: iconFeed },
+  { id: "subscriptions", label: "Subscriptions", short: "Subs", icon: iconBookmark },
+  { id: "browse", label: "Scenes", short: "Scenes", icon: iconFilm },
+  { id: "performers", label: "Performers", short: "People", icon: iconPerson },
+  { id: "studios", label: "Studios", short: "Studios", icon: iconBuilding },
+  { id: "stats", label: "Stats", short: "Stats", icon: iconChart },
 ];
 
-const TAB_BASE = "flex items-center h-8 px-3 rounded text-sm font-medium transition-colors duration-150";
+const TAB_BASE = "flex items-center h-8 px-2.5 xl:px-3 rounded text-sm font-medium transition-colors duration-150";
 const TAB_ACTIVE = TAB_BASE + " bg-surface-2 text-text";
 const TAB_INACTIVE = TAB_BASE + " text-muted hover:text-text hover:bg-surface-2/60";
 
@@ -32,7 +32,7 @@ function renderTabs(tabs: { id: Tab; label: string }[], active: Tab, onSelect: (
   return wrap;
 }
 
-const UTILITY_TAB_BASE = "flex items-center gap-1.5 h-8 px-3 rounded text-sm transition-colors duration-150";
+const UTILITY_TAB_BASE = "flex items-center gap-1.5 h-8 px-2.5 xl:px-3 rounded text-sm transition-colors duration-150";
 const UTILITY_TAB_ACTIVE = UTILITY_TAB_BASE + " bg-surface-2 text-muted";
 const UTILITY_TAB_INACTIVE = UTILITY_TAB_BASE + " text-text-faint hover:text-muted hover:bg-surface-2/60";
 
@@ -162,11 +162,14 @@ function brandIcon(src: string, alt: string): HTMLImageElement {
 
 const DOWNLOADING_POLL_MS = 20_000;
 
-let currentBadge: HTMLAnchorElement | null = null;
+/** The desktop bar and the mobile menu each carry a copy of the Whisparr badge and the Stash link. */
+let badges: HTMLAnchorElement[] = [];
 
 function refreshBadgeVisibility(): void {
-  const badge = currentBadge;
-  if (!badge) return;
+  badges.forEach(refreshBadge);
+}
+
+function refreshBadge(badge: HTMLAnchorElement): void {
   if (!whisparrBaseUrl) {
     badge.classList.add("hidden");
     badge.classList.remove("flex");
@@ -183,33 +186,38 @@ function refreshBadgeVisibility(): void {
 }
 
 async function refreshDownloadingBadges(): Promise<void> {
-  const badge = currentBadge;
-  if (!badge || !whisparrBaseUrl || document.hidden) return;
+  if (badges.length === 0 || !whisparrBaseUrl || document.hidden) return;
   try {
     const stats = await api.stats();
-    const label = badge.querySelector<HTMLElement>(".js-dl-label")!;
-    const donut = badge.querySelector<HTMLElement>(".js-dl-donut")!;
-    const icon = badge.querySelector<HTMLElement>(".js-dl-icon")!;
-    if (stats.downloading > 0) {
-      label.textContent = `${stats.downloading} downloading`;
-      const pct = Math.max(0, Math.min(100, stats.downloadProgress ?? 0));
-      donut.style.background = `conic-gradient(${WHISPARR_COLOR} ${pct}%, rgba(255,255,255,0.15) 0)`;
-      donut.classList.remove("hidden");
-      icon.classList.add("hidden");
-    } else {
-      label.textContent = "Whisparr";
-      donut.classList.add("hidden");
-      icon.classList.remove("hidden");
-    }
+    badges.forEach((badge) => showDownloading(badge, stats));
   } catch {
     /* ignore */
   }
 }
 
+function showDownloading(badge: HTMLAnchorElement, stats: { downloading: number; downloadProgress?: number | null }): void {
+  const label = badge.querySelector<HTMLElement>(".js-dl-label")!;
+  const donut = badge.querySelector<HTMLElement>(".js-dl-donut")!;
+  const icon = badge.querySelector<HTMLElement>(".js-dl-icon")!;
+  if (stats.downloading > 0) {
+    label.textContent = `${stats.downloading} downloading`;
+    const pct = Math.max(0, Math.min(100, stats.downloadProgress ?? 0));
+    donut.style.background = `conic-gradient(${WHISPARR_COLOR} ${pct}%, rgba(255,255,255,0.15) 0)`;
+    donut.classList.remove("hidden");
+    icon.classList.add("hidden");
+  } else {
+    label.textContent = "Whisparr";
+    donut.classList.add("hidden");
+    icon.classList.remove("hidden");
+  }
+}
+
 setInterval(refreshDownloadingBadges, DOWNLOADING_POLL_MS);
 
-function renderDownloadingBadge(): HTMLElement {
+/** `labelClass` lets the desktop bar show only the icon on small laptops. */
+function renderDownloadingBadge(labelClass = ""): HTMLElement {
   const badge = document.createElement("a");
+  badge.title = "Whisparr";
   badge.className = `hidden js-downloading-badge ${BRAND_PILL_BASE}`;
 
   const row = document.createElement("span");
@@ -226,21 +234,22 @@ function renderDownloadingBadge(): HTMLElement {
   row.appendChild(donut);
 
   const label = document.createElement("span");
-  label.className = "js-dl-label";
+  label.className = `js-dl-label ${labelClass}`;
   row.appendChild(label);
   badge.appendChild(row);
 
-  currentBadge = badge;
-  refreshBadgeVisibility();
-  void refreshDownloadingBadges();
+  badges.push(badge);
+  refreshBadge(badge);
   return badge;
 }
 
-let currentStashLink: HTMLAnchorElement | null = null;
+let stashLinks: HTMLAnchorElement[] = [];
 
 function refreshStashLinks(): void {
-  const el = currentStashLink;
-  if (!el) return;
+  stashLinks.forEach(refreshStashLink);
+}
+
+function refreshStashLink(el: HTMLAnchorElement): void {
   if (!localStashRootUrl) {
     el.classList.add("hidden");
     el.classList.remove("flex");
@@ -251,8 +260,9 @@ function refreshStashLinks(): void {
   el.classList.add("flex");
 }
 
-function renderStashLink(): HTMLElement {
+function renderStashLink(labelClass = ""): HTMLElement {
   const el = document.createElement("a");
+  el.title = "Stash";
   el.className = `hidden ${BRAND_PILL_BASE}`;
   el.target = "_blank";
   el.rel = "noopener";
@@ -261,13 +271,14 @@ function renderStashLink(): HTMLElement {
   row.className = "flex items-center gap-1.5";
   row.appendChild(brandIcon(STASH_ICON_SRC, "Stash"));
   const label = document.createElement("span");
+  label.className = labelClass;
   label.textContent = "Stash";
   label.style.color = STASH_COLOR;
   row.appendChild(label);
   el.appendChild(row);
 
-  currentStashLink = el;
-  refreshStashLinks();
+  stashLinks.push(el);
+  refreshStashLink(el);
   return el;
 }
 
@@ -281,6 +292,7 @@ function renderToggle(label: string, isOn: () => boolean, setOn: (on: boolean) =
   btn.className = "flex items-center gap-2 text-xs text-text-faint hover:text-muted transition-colors duration-150";
 
   const labelEl = document.createElement("span");
+  labelEl.className = "whitespace-nowrap";
   labelEl.textContent = label;
   btn.appendChild(labelEl);
 
@@ -336,32 +348,133 @@ function renderUndoSkip(rerender: () => void): HTMLElement {
   return el;
 }
 
-export function renderNavbar(active: Tab, onSelect: (tab: Tab) => void, onLibraryToggle: () => void): HTMLElement {
-  const nav = document.createElement("nav");
-  nav.className = "flex items-center justify-between bg-navbar px-6 h-14";
-
-  const left = document.createElement("div");
-  left.className = "flex items-center gap-6 h-full";
+/** `textClass` lets the desktop bar drop the name on small laptops, where the tabs need the room. */
+function renderBrand(textClass = ""): HTMLElement {
   const brand = document.createElement("div");
   brand.className = "flex items-center gap-2 font-bold text-text";
   brand.appendChild(renderLogoMark());
   const brandText = document.createElement("span");
+  brandText.className = textClass;
   brandText.textContent = "Stash Scout";
   brand.appendChild(brandText);
-  left.appendChild(brand);
+  return brand;
+}
+
+function renderDesktopNav(active: Tab, onSelect: (tab: Tab) => void, onLibraryToggle: () => void): HTMLElement {
+  const nav = document.createElement("nav");
+  nav.className = "hidden lg:flex items-center justify-between bg-navbar px-6 h-14";
+
+  const left = document.createElement("div");
+  left.className = "flex items-center gap-6 h-full";
+  left.appendChild(renderBrand("hidden xl:inline"));
   left.appendChild(renderTabs(LEFT_TABS, active, onSelect));
   nav.appendChild(left);
 
   const right = document.createElement("div");
-  right.className = "flex items-center gap-4 h-full";
-  right.appendChild(renderStashLink());
-  right.appendChild(renderDownloadingBadge());
+  right.className = "flex items-center gap-3 xl:gap-4 h-full";
+  right.appendChild(renderStashLink("hidden xl:inline"));
+  right.appendChild(renderDownloadingBadge("hidden xl:inline"));
   right.appendChild(renderToggle("In Library", isInLibraryMode, setInLibraryMode, onLibraryToggle));
   right.appendChild(renderToggle("SFW Mode", isSfwMode, setSfwMode));
   right.appendChild(renderUndoSkip(onLibraryToggle));
   right.appendChild(renderSettingsTab(active, onSelect));
   if (authMode !== "off") right.appendChild(renderLogout());
   nav.appendChild(right);
-
   return nav;
+}
+
+/** Closes the previous render's mobile menu listener, since the navbar is rebuilt on every render. */
+let menuListener: AbortController | undefined;
+
+/** Phones: the brand, undo and a menu holding everything the desktop bar shows on its right. */
+function renderMobileTopBar(active: Tab, onSelect: (tab: Tab) => void, onLibraryToggle: () => void): HTMLElement {
+  const bar = document.createElement("div");
+  bar.className = "lg:hidden sticky top-0 z-40 flex items-center justify-between bg-navbar pl-4 pr-2 h-12";
+  bar.appendChild(renderBrand());
+
+  const actions = document.createElement("div");
+  actions.className = "flex items-center gap-1";
+  actions.appendChild(renderUndoSkip(onLibraryToggle));
+
+  const menuBtn = document.createElement("button");
+  menuBtn.type = "button";
+  menuBtn.className = UTILITY_TAB_INACTIVE + " !px-2 !h-10";
+  menuBtn.setAttribute("aria-label", "Menu");
+  menuBtn.setAttribute("aria-expanded", "false");
+  menuBtn.appendChild(iconMenu());
+  actions.appendChild(menuBtn);
+  bar.appendChild(actions);
+
+  const menu = document.createElement("div");
+  menu.className = "hidden absolute right-2 top-full mt-1 w-64 flex-col gap-1 rounded-lg border border-line bg-surface p-2 shadow-card";
+  const links = document.createElement("div");
+  links.className = "flex items-center gap-1";
+  links.append(renderStashLink(), renderDownloadingBadge());
+  menu.appendChild(links);
+  for (const toggle of [
+    renderToggle("In Library", isInLibraryMode, setInLibraryMode, onLibraryToggle),
+    renderToggle("SFW Mode", isSfwMode, setSfwMode),
+  ]) {
+    toggle.classList.replace("text-xs", "text-sm");
+    toggle.classList.add("justify-between", "px-3", "h-10");
+    menu.appendChild(toggle);
+  }
+  const settings = renderSettingsTab(active, onSelect);
+  settings.classList.add("!h-10");
+  menu.appendChild(settings);
+  if (authMode !== "off") menu.appendChild(renderLogout());
+  bar.appendChild(menu);
+
+  const setOpen = (open: boolean) => {
+    menu.classList.toggle("hidden", !open);
+    menu.classList.toggle("flex", open);
+    menuBtn.setAttribute("aria-expanded", String(open));
+  };
+  menuBtn.addEventListener("click", () => setOpen(menu.classList.contains("hidden")));
+  menuListener?.abort();
+  menuListener = new AbortController();
+  document.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (!bar.contains(e.target as Node)) setOpen(false);
+    },
+    { signal: menuListener.signal },
+  );
+  return bar;
+}
+
+/** Phones: the main tabs sit at the bottom of the screen, within reach of a thumb. */
+function renderBottomTabs(active: Tab, onSelect: (tab: Tab) => void): HTMLElement {
+  const bar = document.createElement("nav");
+  bar.className = "lg:hidden fixed bottom-0 inset-x-0 z-40 grid grid-cols-6 border-t border-line bg-navbar pb-[env(safe-area-inset-bottom)]";
+  for (const tab of LEFT_TABS) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    const on = tab.id === active;
+    btn.className =
+      "flex flex-col items-center justify-center gap-0.5 h-14 bg-transparent border-0 text-[10px] font-medium " +
+      (on ? "text-accent" : "text-muted");
+    btn.setAttribute("aria-current", on ? "page" : "false");
+    btn.setAttribute("aria-label", tab.label);
+    const label = document.createElement("span");
+    label.textContent = tab.short;
+    btn.append(tab.icon(), label);
+    btn.addEventListener("click", () => onSelect(tab.id));
+    bar.appendChild(btn);
+  }
+  return bar;
+}
+
+export function renderNavbar(active: Tab, onSelect: (tab: Tab) => void, onLibraryToggle: () => void): HTMLElement {
+  badges = [];
+  stashLinks = [];
+  const header = document.createElement("header");
+  header.className = "contents";
+  header.append(
+    renderDesktopNav(active, onSelect, onLibraryToggle),
+    renderMobileTopBar(active, onSelect, onLibraryToggle),
+    renderBottomTabs(active, onSelect),
+  );
+  void refreshDownloadingBadges();
+  return header;
 }

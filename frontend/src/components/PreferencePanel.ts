@@ -416,7 +416,7 @@ function toggle(text: string, hint: string): { row: HTMLElement; box: HTMLInputE
 }
 
 export function renderPreferencePanel(initial: Promise<PreferenceStatus>): HTMLElement {
-  const panel = el("div", "p-5 flex flex-col gap-3");
+  const panel = el("div", "p-4 sm:p-5 flex flex-col gap-3");
   panel.appendChild(el("h3", "m-0 text-sm font-semibold", "Preference Scorer"));
   panel.appendChild(el("p", "m-0 text-xs text-muted", "Scores every scene 0–100 on how likely you are to add it rather than skip it. Needs Whisparr and local Stash."));
   const show = toggle("Show preference scores", "A score chip on every scene card.");

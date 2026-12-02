@@ -19,6 +19,7 @@ import {
   emptyState,
   savedRow,
   saveRow,
+  collapsibleFilters,
 } from "./filterControls.js";
 
 const PER_PAGE = 40;
@@ -185,11 +186,13 @@ let persistedName = "";
 
 export function renderPerformerBrowse(initialDetailId?: string): HTMLElement {
   const pane = document.createElement("div");
-  pane.className = "grid gap-6 items-start grid-cols-[260px_1fr]";
+  pane.className = "grid gap-4 md:gap-6 items-start md:grid-cols-[260px_1fr]";
 
   const sidebarCol = document.createElement("div");
   const contentCol = document.createElement("div");
-  pane.append(sidebarCol, contentCol);
+  contentCol.className = "min-w-0 scroll-mt-14";
+  const filters = collapsibleFilters(sidebarCol, !initialDetailId && !persistedResult);
+  pane.append(filters.el, contentCol);
 
   let detailId: string | undefined = initialDetailId;
 
@@ -220,6 +223,7 @@ export function renderPerformerBrowse(initialDetailId?: string): HTMLElement {
     loadedName = "";
     leaveDetail();
     renderSidebarCol();
+    filters.close(contentCol);
     void load();
   }
 
@@ -255,6 +259,7 @@ export function renderPerformerBrowse(initialDetailId?: string): HTMLElement {
     loadedName = full.name;
     leaveDetail();
     renderSidebarCol();
+    filters.close(contentCol);
     renderResults(full.results as PerformerQueryResult);
   }
 
@@ -267,7 +272,7 @@ export function renderPerformerBrowse(initialDetailId?: string): HTMLElement {
       return;
     }
     const grid = document.createElement("div");
-    grid.className = "grid gap-4 grid-cols-[repeat(auto-fill,minmax(160px,1fr))]";
+    grid.className = "grid gap-2 sm:gap-4 grid-cols-[repeat(auto-fill,minmax(150px,1fr))]";
     for (const perf of result.performers) grid.appendChild(renderCard(perf, showDetail));
     contentCol.appendChild(grid);
     contentCol.appendChild(

@@ -85,7 +85,7 @@ function render() {
   root.appendChild(renderNavbar(activeTab, setTab, render));
 
   const content = document.createElement("main");
-  content.className = "px-6 py-8";
+  content.className = "px-3 pt-4 pb-24 md:px-6 md:pt-8 lg:pb-8";
   root.appendChild(content);
 
   if (activeTab === "browse") content.appendChild(renderBrowseView(setTab));

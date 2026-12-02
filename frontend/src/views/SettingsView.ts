@@ -63,9 +63,9 @@ function fieldRow(label: string, opts: { type?: string; value?: string; placehol
 
 function section(title: string, subtitle: string): { section: HTMLElement; body: HTMLElement; pill: HTMLElement; note: HTMLElement } {
   const el = document.createElement("section");
-  el.className = "p-5 flex flex-col gap-3";
+  el.className = "p-4 sm:p-5 flex flex-col gap-3";
   const header = document.createElement("div");
-  header.className = "flex items-start justify-between gap-3";
+  header.className = "flex flex-wrap items-start justify-between gap-3";
   const titleBlock = document.createElement("div");
   const h = document.createElement("h3");
   h.className = "m-0 text-sm font-semibold";
@@ -103,6 +103,14 @@ const SAVED_PAGE_KEY = "settingsPage";
 
 function renderNav(nav: HTMLElement, pages: SettingsPage[], saveBar: HTMLElement): void {
   const navButtons = new Map<string, HTMLButtonElement>();
+  // Phones pick the page from a menu; from `md` up the pages are listed down the side.
+  const picker = document.createElement("select");
+  picker.className = "md:hidden w-full text-sm px-3 py-2";
+  picker.setAttribute("aria-label", "Settings page");
+  picker.addEventListener("change", () => showPage(picker.value));
+  const sideList = document.createElement("div");
+  sideList.className = "hidden md:flex flex-col gap-4";
+  nav.append(picker, sideList);
   function showPage(id: string) {
     const target = pages.find((pg) => pg.id === id) ?? pages[0];
     for (const pg of pages) pg.el.hidden = pg !== target;
@@ -112,6 +120,7 @@ function renderNav(nav: HTMLElement, pages: SettingsPage[], saveBar: HTMLElement
       b.className = `text-left text-sm px-3 py-1.5 rounded transition-colors ${on ? "bg-surface-2 text-text font-medium" : "text-muted hover:text-text hover:bg-surface-2/60"}`;
       b.setAttribute("aria-current", on ? "page" : "false");
     }
+    picker.value = target.id;
     localStorage.setItem(SAVED_PAGE_KEY, target.id);
   }
   for (const group of new Set(pages.map((pg) => pg.group))) {
@@ -120,7 +129,11 @@ function renderNav(nav: HTMLElement, pages: SettingsPage[], saveBar: HTMLElement
     heading.textContent = group;
     const list = document.createElement("div");
     list.className = "flex flex-col gap-0.5";
+    const optgroup = document.createElement("optgroup");
+    optgroup.label = group;
+    picker.appendChild(optgroup);
     for (const pg of pages.filter((p) => p.group === group)) {
+      optgroup.appendChild(new Option(pg.label, pg.id));
       const b = document.createElement("button");
       b.type = "button";
       b.textContent = pg.label;
@@ -130,14 +143,14 @@ function renderNav(nav: HTMLElement, pages: SettingsPage[], saveBar: HTMLElement
     }
     const block = document.createElement("div");
     block.append(heading, list);
-    nav.appendChild(block);
+    sideList.appendChild(block);
   }
   showPage(localStorage.getItem(SAVED_PAGE_KEY) ?? pages[0].id);
 }
 
 export function renderSettingsView(): HTMLElement {
   const container = document.createElement("div");
-  container.className = "flex gap-8 items-start";
+  container.className = "flex flex-col gap-4 md:flex-row md:gap-8 md:items-start";
   const loading = document.createElement("p");
   loading.className = "text-muted text-sm";
   loading.textContent = "Loading…";
@@ -154,7 +167,7 @@ export function renderSettingsView(): HTMLElement {
     container.innerHTML = "";
 
     const nav = document.createElement("nav");
-    nav.className = "w-52 shrink-0 flex flex-col gap-4 sticky top-4";
+    nav.className = "w-full md:w-52 shrink-0 md:sticky md:top-16 lg:top-4";
     const content = document.createElement("div");
     content.className = "flex-1 min-w-0 flex flex-col gap-4";
     container.append(nav, content);
@@ -357,7 +370,7 @@ export function renderSettingsView(): HTMLElement {
     addPage("System", "auth", "Authentication", authS.section, true);
 
     const backupPanel = document.createElement("div");
-    backupPanel.className = "bg-surface border border-line rounded-lg p-5 flex flex-col gap-3";
+    backupPanel.className = "bg-surface border border-line rounded-lg p-4 sm:p-5 flex flex-col gap-3";
     const backupTitle = document.createElement("h3");
     backupTitle.className = "m-0 text-sm font-semibold";
     backupTitle.textContent = "Backup";
@@ -394,14 +407,14 @@ export function renderSettingsView(): HTMLElement {
     }));
 
     const gendersPanel = document.createElement("div");
-    gendersPanel.className = "bg-surface border border-line rounded-lg p-5 flex flex-col gap-3";
+    gendersPanel.className = "bg-surface border border-line rounded-lg p-4 sm:p-5 flex flex-col gap-3";
     const gendersTitle = document.createElement("h3");
     gendersTitle.className = "m-0 text-sm font-semibold";
     gendersTitle.textContent = "Genders on Cards";
     gendersTitle.title = "A performer with no gender recorded always shows, regardless of these.";
     gendersPanel.appendChild(gendersTitle);
     const gendersGrid = document.createElement("div");
-    gendersGrid.className = "grid grid-cols-3 gap-2";
+    gendersGrid.className = "grid grid-cols-2 sm:grid-cols-3 gap-2";
     const shown = getShownGenders();
     for (const g of GENDERS) {
       const row = document.createElement("label");
@@ -420,7 +433,7 @@ export function renderSettingsView(): HTMLElement {
     addPage("Browsing", "genders", "Genders on Cards", gendersPanel, false);
 
     const sceneFilterPanel = document.createElement("div");
-    sceneFilterPanel.className = "bg-surface border border-line rounded-lg p-5 flex flex-col gap-3";
+    sceneFilterPanel.className = "bg-surface border border-line rounded-lg p-4 sm:p-5 flex flex-col gap-3";
     const sfTitle = document.createElement("h3");
     sfTitle.className = "m-0 text-sm font-semibold";
     sfTitle.textContent = "Hide Scenes by Gender";
@@ -450,7 +463,7 @@ export function renderSettingsView(): HTMLElement {
     addPage("Browsing", "preference", "Preference Scorer", renderPreferencePanel(preference), false);
 
     const excludePanel = document.createElement("div");
-    excludePanel.className = "bg-surface border border-line rounded-lg p-5 flex flex-col gap-3";
+    excludePanel.className = "bg-surface border border-line rounded-lg p-4 sm:p-5 flex flex-col gap-3";
     const excludeTitle = document.createElement("h3");
     excludeTitle.className = "m-0 text-sm font-semibold";
     excludeTitle.textContent = "Global Exclusion Filters";
@@ -462,11 +475,11 @@ export function renderSettingsView(): HTMLElement {
     void renderExcludeTagsPanel().then((p) => excludePanel.appendChild(p));
 
     const saveBar = document.createElement("div");
-    saveBar.className = "flex items-center justify-between gap-2 w-full max-w-2xl";
+    saveBar.className = "flex flex-wrap items-center justify-between gap-2 w-full max-w-2xl";
     const bottomNote = document.createElement("span");
     bottomNote.className = "text-xs text-muted";
     const saveBtn = document.createElement("button");
-    saveBtn.className = "bg-accent text-white rounded px-4 py-2 text-sm font-medium hover:brightness-110 shrink-0 transition disabled:opacity-40 disabled:cursor-default disabled:hover:brightness-100";
+    saveBtn.className = "bg-accent text-white rounded px-4 py-2 text-sm font-medium hover:brightness-110 shrink-0 max-sm:flex-1 transition disabled:opacity-40 disabled:cursor-default disabled:hover:brightness-100";
     saveBtn.textContent = "Save changes";
     saveBtn.disabled = true;
     saveBar.appendChild(bottomNote);

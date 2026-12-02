@@ -48,6 +48,9 @@ function badgeFor(s: Scene, status: SceneStatus | undefined): { text: string; cl
 
 const DIM_AT_OR_BELOW = 30;
 
+/** Phones and tablets: no hover, so the score breakdown opens on a tap and the image preview is off. */
+const NO_HOVER = matchMedia("(hover: none)");
+
 /** Preference Scorer chip: 0 red, 50 neutral, 100 green. */
 function renderScoreChip(pref: NonNullable<Scene["preference"]>): HTMLElement {
   const chip = document.createElement("span");
@@ -57,18 +60,33 @@ function renderScoreChip(pref: NonNullable<Scene["preference"]>): HTMLElement {
   chip.style.background = `hsl(${Math.round(pref.score * 1.2)} ${Math.round(25 + 45 * lean)}% 32%)`;
   const side = pref.score >= 50 ? "Likely add" : "Likely skip";
   chip.setAttribute("aria-label", `${side} (${pref.score}/100): ${pref.reasons.length ? pref.reasons.join(", ") : "not much to go on yet"}`);
-  chip.addEventListener("mouseenter", () => showScoreBreakdown(chip, pref));
-  chip.addEventListener("mouseleave", hideScoreBreakdown);
+  if (NO_HOVER.matches) {
+    chip.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (breakdownFor === chip) hideScoreBreakdown();
+      else showScoreBreakdown(chip, pref);
+    });
+  } else {
+    chip.addEventListener("mouseenter", () => showScoreBreakdown(chip, pref));
+    chip.addEventListener("mouseleave", hideScoreBreakdown);
+  }
   return chip;
 }
 
 const MAX_FACTORS_PER_SIDE = 3;
 let breakdownEl: HTMLDivElement | null = null;
+let breakdownFor: HTMLElement | null = null;
 
 function hideScoreBreakdown(): void {
   breakdownEl?.remove();
   breakdownEl = null;
+  breakdownFor = null;
   window.removeEventListener("scroll", hideScoreBreakdown, true);
+  document.removeEventListener("pointerdown", tapAway, true);
+}
+
+function tapAway(e: Event): void {
+  if (e.target !== breakdownFor) hideScoreBreakdown();
 }
 
 function el(tag: string, className: string, text?: string): HTMLElement {
@@ -117,7 +135,9 @@ function showScoreBreakdown(chip: HTMLElement, pref: ScenePreference): void {
   box.style.left = `${left}px`;
   box.style.top = `${below + b.height > window.innerHeight - 8 ? Math.max(8, r.top - b.height - 6) : below}px`;
   breakdownEl = box;
+  breakdownFor = chip;
   window.addEventListener("scroll", hideScoreBreakdown, true);
+  if (NO_HOVER.matches) document.addEventListener("pointerdown", tapAway, true);
 }
 
 const PREVIEW_DELAY_MS = 1000;
@@ -147,6 +167,7 @@ function showPreview(url: string): void {
 }
 
 function attachHoverPreview(imageWrap: HTMLElement, url: string, excludeEl?: HTMLElement): void {
+  if (NO_HOVER.matches) return;
   function arm() {
     clearTimeout(previewTimer);
     previewTimer = setTimeout(() => showPreview(url), PREVIEW_DELAY_MS);
@@ -287,21 +308,21 @@ export function renderSceneCard(s: Scene, status: SceneStatus | undefined, onSta
   card.appendChild(imageWrap);
 
   const footer = document.createElement("div");
-  footer.className = "p-3 text-xs";
+  footer.className = "p-2 sm:p-3 text-xs";
 
   const title = document.createElement("a");
-  title.className = "SceneCard-text block font-semibold whitespace-nowrap overflow-hidden text-ellipsis hover:text-link";
+  title.className = "SceneCard-text block font-semibold line-clamp-2 break-words sm:line-clamp-1 sm:break-normal hover:text-link";
   title.textContent = s.title ?? "(untitled)";
   title.href = `https://stashdb.org/scenes/${s.id}`;
   title.target = "_blank";
   footer.appendChild(title);
 
   const meta = document.createElement("div");
-  meta.className = "text-muted flex justify-between mt-1";
+  meta.className = "text-muted flex flex-wrap justify-between gap-x-2 mt-1";
   const studio = s.studio?.id
     ? document.createElement("button")
     : document.createElement("span");
-  studio.className = "SceneCard-text overflow-hidden text-ellipsis whitespace-nowrap";
+  studio.className = "SceneCard-text min-w-0 max-w-full overflow-hidden text-ellipsis whitespace-nowrap";
   studio.textContent = s.studio?.name ?? "";
   if (studio instanceof HTMLButtonElement) {
     studio.type = "button";
