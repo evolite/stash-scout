@@ -38,11 +38,31 @@ function renderRefreshButton(onClick: () => Promise<void>): HTMLElement {
   return btn;
 }
 
+/**
+ * "Best first": the server reads ahead (100–300 scenes) and orders the whole list by preference score.
+ * Off by default, because that read-ahead is what makes a cold list slow.
+ */
+function renderRankToggle(isOn: () => boolean, set: (on: boolean) => void): HTMLElement {
+  const wrap = document.createElement("span");
+  wrap.hidden = true;
+  const draw = () => {
+    const chip = renderChip("Best first", isOn(), () => {
+      set(!isOn());
+      draw();
+    });
+    chip.title = "Order the whole list by preference score, highest first";
+    chip.setAttribute("aria-pressed", String(isOn()));
+    wrap.replaceChildren(chip);
+  };
+  draw();
+  return wrap;
+}
+
 export function renderSubscribedView(): HTMLElement {
   const container = document.createElement("div");
   container.className = "flex flex-col gap-3";
 
-  const st = getState<{ window: Window; source?: string; sort: "TRENDING" | "POPULARITY" | "RANDOM"; trendingSource?: string }>(
+  const st = getState<{ window: Window; source?: string; sort: "TRENDING" | "POPULARITY" | "RANDOM"; trendingSource?: string; feedRank?: boolean; chartRank?: boolean }>(
     "subscribed",
     { window: "week", sort: "TRENDING" },
   );
@@ -110,7 +130,7 @@ export function renderSubscribedView(): HTMLElement {
   const feedSection = renderSceneSection({
     perPage: SECTION_PER_PAGE,
     fetchPage: async (page, refresh) => {
-      const result = await api.subscribedFeed(page, SECTION_PER_PAGE, st.window, st.source, isInLibraryMode(), refresh);
+      const result = await api.subscribedFeed(page, SECTION_PER_PAGE, st.window, st.source, isInLibraryMode(), refresh, !!st.feedRank);
       return { ...result, count: Math.min(result.count, FEED_LIMIT), approximateCount: false };
     },
     emptyMessage: "Nothing new right now.",
@@ -120,7 +140,14 @@ export function renderSubscribedView(): HTMLElement {
       pendingBadge.textContent = `${count} pending`;
     },
   });
-  feedHeadingRow.appendChild(renderRefreshButton(() => feedSection.refresh()));
+  const feedRank = renderRankToggle(
+    () => !!st.feedRank,
+    (on) => {
+      st.feedRank = on;
+      feedSection.reset();
+    },
+  );
+  feedHeadingRow.append(feedRank, renderRefreshButton(() => feedSection.refresh()));
   feedWrap.appendChild(feedSection.element);
 
   const divider = document.createElement("hr");
@@ -152,6 +179,7 @@ export function renderSubscribedView(): HTMLElement {
       for (const other of Array.from(sortToggle.children)) {
         other.className = other === el ? SUBTAB_ACTIVE : SUBTAB_INACTIVE;
       }
+      syncRankToggles();
       trendingSection.reset();
     });
     sortToggle.appendChild(el);
@@ -212,13 +240,30 @@ export function renderSubscribedView(): HTMLElement {
       const result =
         st.sort === "RANDOM"
           ? await api.randomScenes(filter, refresh)
-          : await api.queryScenes({ ...filter, sort: st.sort, direction: "DESC", limit: TRENDING_LIMIT }, refresh);
+          : await api.queryScenes({ ...filter, sort: st.sort, direction: "DESC", limit: TRENDING_LIMIT, rank: st.chartRank ? "1" : undefined }, refresh);
       return { ...result, count: Math.min(result.count, TRENDING_LIMIT), approximateCount: false };
     },
     emptyMessage: "Nothing to show right now.",
     stateKey: "trending",
   });
-  trendingHeadingRow.appendChild(renderRefreshButton(() => trendingSection.refresh()));
+  const chartRank = renderRankToggle(
+    () => !!st.chartRank,
+    (on) => {
+      st.chartRank = on;
+      trendingSection.reset();
+    },
+  );
+  trendingHeadingRow.append(chartRank, renderRefreshButton(() => trendingSection.refresh()));
+  // Only offered while the scorer is on; Random has no order to improve.
+  let scorerOn = false;
+  const syncRankToggles = () => {
+    feedRank.hidden = !scorerOn;
+    chartRank.hidden = !scorerOn || st.sort === "RANDOM";
+  };
+  void api.preferenceScoring().then((p) => {
+    scorerOn = p.enabled;
+    syncRankToggles();
+  }, () => {});
   trendingWrap.appendChild(trendingSection.element);
 
   void api.listFilters().then((filters) => {

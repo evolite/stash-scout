@@ -60,11 +60,12 @@ paths:
       parameters:
         - { name: page, in: query, schema: { type: integer, default: 1 } }
         - { name: per_page, in: query, schema: { type: integer, default: 25 } }
-        - { name: refresh, in: query, schema: { type: string }, description: "1 or true bypasses the source cache" }
+        - { name: refresh, in: query, schema: { type: string }, description: "1 or true bypasses the StashDB cache and rereads the Whisparr scene list" }
         - { name: unadded, in: query, schema: { type: string }, description: "1 hides scenes already in Stash or Whisparr" }
         - { name: max_duration, in: query, schema: { type: integer }, description: Maximum duration in seconds }
         - { name: hide, in: query, schema: { type: string }, description: "Comma list of gay, lesbian, straight" }
-        - { name: limit, in: query, schema: { type: integer, maximum: 300 }, description: "The list ends after this many scenes (charts send 100); with Sort by preference scores on, the whole list is ordered by preference score" }
+        - { name: limit, in: query, schema: { type: integer, maximum: 300 }, description: "The list ends after this many scenes (charts send 100)" }
+        - { name: rank, in: query, schema: { type: string }, description: '"1" with limit (Best first): the whole list is ordered by preference score' }
       responses:
         "200": { description: Page of scenes, content: { application/json: { schema: { $ref: "#/components/schemas/ScenePage" } } } }
         "502": { description: StashDB error }
@@ -95,6 +96,7 @@ paths:
         - { name: unadded, in: query, schema: { type: string }, description: '"0" includes already-added scenes' }
         - { name: refresh, in: query, schema: { type: string } }
         - { name: hide, in: query, schema: { type: string } }
+        - { name: rank, in: query, schema: { type: string }, description: '"1" (Best first): the first 300 of a week, 120 of a month or year, ordered by preference score' }
       responses:
         "200": { description: Page of scenes, content: { application/json: { schema: { $ref: "#/components/schemas/ScenePage" } } } }
         "502": { description: StashDB error }
@@ -319,13 +321,6 @@ paths:
       requestBody:
         content: { application/json: { schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } } } }
       responses: { "200": { description: New status, content: { application/json: { schema: { $ref: "#/components/schemas/PreferenceStatus" } } } }, "400": { description: enabled must be a boolean } }
-  /api/settings/preference-sort:
-    put:
-      operationId: setPreferenceSort
-      summary: Turn Sort by preference scores on or off (charts and the subscribed feed ordered by preference score as a whole, other pages page by page)
-      requestBody:
-        content: { application/json: { schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } } } }
-      responses: { "200": { description: New status, content: { application/json: { schema: { $ref: "#/components/schemas/PreferenceStatus" } } } }, "400": { description: enabled must be a boolean } }
   /api/settings/auto-add-threshold:
     put:
       operationId: setAutoAddThreshold
@@ -440,7 +435,6 @@ components:
         liveDecisions: { type: integer, description: Decisions behind liveAuc }
         thresholds: { type: array, items: { type: object, properties: { t: { type: integer }, precision: { type: number }, recall: { type: number } } }, description: Held-out precision and recall per auto-add threshold }
         autoAddMinScore: { type: integer, nullable: true }
-        sortPages: { type: boolean, description: "Sort by preference scores: charts (top 100) and the subscribed feed (first 300 of a week, 120 of a month or year) are ordered by score as a whole; other pages page by page" }
         error: { type: string }
     AutoAddCandidate:
       type: object
