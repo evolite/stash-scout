@@ -173,9 +173,9 @@ async function demo(): Promise<void> {
   assert.deepEqual(typeKeys({ birth_date: "1990-01-01" }), [], "no scene date, no age");
 
   let calls = 0;
-  const filler = new PerformerTypes(db, async (ids) => {
+  const filler = new PerformerTypes(db, (ids) => {
     calls++;
-    return ids.includes("amy") ? [amy] : [];
+    return Promise.resolve(ids.includes("amy") ? [amy] : []);
   });
   await filler.fill(["amy", "gone", "amy"], 1);
   assert.equal(calls, 1);
@@ -184,9 +184,9 @@ async function demo(): Promise<void> {
   assert.deepEqual(staleIds(db, ["amy"], Date.now() + TTL_MS + 1000), ["amy"], "old entries go stale");
   await filler.fill(["amy", "gone"], 1);
   assert.equal(calls, 1, "nothing stale, nothing fetched");
-  const failing = new PerformerTypes(db, async () => {
+  const failing = new PerformerTypes(db, () => {
     calls++;
-    throw new Error("down");
+    return Promise.reject(new Error("down"));
   });
   const warn = console.warn;
   console.warn = () => {};

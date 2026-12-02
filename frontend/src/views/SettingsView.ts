@@ -132,6 +132,15 @@ function renderNav(nav: HTMLElement, pages: SettingsPage[], saveBar: HTMLElement
   showPage(localStorage.getItem(SAVED_PAGE_KEY) ?? pages[0].id);
 }
 
+/** The accuracy figures after the counts: newest decisions, scores seen, and how well scores follow ratings. */
+function accuracyText(st: PreferenceStatus): string {
+  const newest = st.recentInApp ? "decisions made here" : "decisions";
+  const recent = st.recentAuc === undefined ? "" : ` · on your newest ${newest} ${st.recentAuc.toFixed(2)}`;
+  const live = st.liveAuc === undefined ? "" : ` · scores you saw: ${st.liveAuc.toFixed(2)} on ${st.liveDecisions} decisions`;
+  const tracks = st.ratingCorrelation === undefined ? "" : ` · follows your ratings ${st.ratingCorrelation.toFixed(2)}`;
+  return `${recent}${live}${tracks}`;
+}
+
 function preferenceStatusText(st: PreferenceStatus): string {
   switch (st.state) {
     case "off":
@@ -141,12 +150,9 @@ function preferenceStatusText(st: PreferenceStatus): string {
     case "ready": {
       const adds = st.rated > 0 ? `${st.adds} adds (${st.rated} rated)` : `${st.adds} adds`;
       const skips = st.removed > 0 ? `${st.skips} skips (${st.removed} removed later)` : `${st.skips} skips`;
-      const tracks = st.ratingCorrelation !== undefined ? ` · follows your ratings ${st.ratingCorrelation.toFixed(2)}` : "";
       const ops = st.opinions.performers + st.opinions.studios > 0 ? `, plus your ratings of ${st.opinions.performers} performers and ${st.opinions.studios} studios` : "";
-      const recent = st.recentAuc !== undefined ? ` · on your newest ${st.recentInApp ? "decisions made here" : "decisions"} ${st.recentAuc.toFixed(2)}` : "";
-      const live = st.liveAuc !== undefined ? ` · scores you saw: ${st.liveAuc.toFixed(2)} on ${st.liveDecisions} decisions` : "";
       const here = st.inApp > 0 ? ` (${st.inApp} made here)` : "";
-      return `Learned from ${adds} and ${skips}${here}${ops} · accuracy (AUC) ${st.auc?.toFixed(2)}${recent}${live}${tracks}`;
+      return `Learned from ${adds} and ${skips}${here}${ops} · accuracy (AUC) ${st.auc?.toFixed(2)}${accuracyText(st)}`;
     }
     case "not-enough-data":
       return `Needs at least 20 adds and 20 skips (has ${st.adds} and ${st.skips}).`;

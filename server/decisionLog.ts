@@ -11,7 +11,7 @@ import path from "node:path";
  */
 export type Decision = "add" | "skip" | "auto-add" | "remove" | "undo-skip";
 
-const DECISIONS: readonly Decision[] = ["add", "skip", "auto-add", "remove", "undo-skip"];
+const DECISIONS: ReadonlySet<Decision> = new Set(["add", "skip", "auto-add", "remove", "undo-skip"]);
 
 export function isScore(v: unknown): v is number {
   return typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 100;
@@ -21,7 +21,7 @@ export function logDecision(
   db: DatabaseSync,
   e: { stashId: string; decision: Decision; score?: unknown; model?: string | null; at?: string },
 ): void {
-  assert.ok(DECISIONS.includes(e.decision));
+  assert.ok(DECISIONS.has(e.decision));
   const score = isScore(e.score) ? e.score : null;
   db.prepare("INSERT INTO decision_log (stash_id, decision, at, score, model) VALUES (?, ?, ?, ?, ?)").run(
     e.stashId,
@@ -80,7 +80,7 @@ async function demo(): Promise<void> {
   logDecision(db, { stashId: "c", decision: "add", score: "90", at: "2026-01-05T00:00:00Z" });
   logDecision(db, { stashId: "d", decision: "skip", score: 101, at: "2026-01-06T00:00:00Z" });
 
-  assert.deepEqual([...decisionDates(db)].sort(), [["b", "2026-01-04T00:00:00Z"], ["c", "2026-01-05T00:00:00Z"], ["d", "2026-01-06T00:00:00Z"]], "an undone skip has no date");
+  assert.deepEqual([...decisionDates(db)].sort((a, b) => a[0].localeCompare(b[0])), [["b", "2026-01-04T00:00:00Z"], ["c", "2026-01-05T00:00:00Z"], ["d", "2026-01-06T00:00:00Z"]], "an undone skip has no date");
   assert.deepEqual(loggedScores(db), [{ stashId: "b", score: 75, at: "2026-01-04T00:00:00Z" }], "only valid scores of current decisions count");
   assert.equal((db.prepare("SELECT model FROM decision_log WHERE stash_id = 'c'").get() as { model: string | null }).model, null, "no score, no model");
   assert.throws(() => logDecision(db, { stashId: "x", decision: "nope" as Decision }));

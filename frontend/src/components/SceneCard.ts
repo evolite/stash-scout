@@ -78,6 +78,11 @@ function el(tag: string, className: string, text?: string): HTMLElement {
   return e;
 }
 
+function looksText(f: ScoreFactor): string | null {
+  if (!f.looks) return null;
+  return f.points > 0 ? "new face, your type" : "new face, not your usual type";
+}
+
 function factorRow(f: ScoreFactor): HTMLElement {
   const row = el("div", "grid grid-cols-[1fr_2.25rem] gap-x-2 items-baseline");
   row.append(
@@ -87,7 +92,7 @@ function factorRow(f: ScoreFactor): HTMLElement {
   const detail = [
     f.rating !== undefined ? `★ ${f.rating}` : null,
     f.favorite ? "♥ favourite" : null,
-    f.looks ? (f.points > 0 ? "new face, your type" : "new face, not your usual type") : null,
+    looksText(f),
     f.adds + f.skips > 0 ? `${f.adds} added, ${f.skips} skipped` : null,
   ].filter(Boolean);
   if (detail.length > 0) row.appendChild(el("span", "col-span-2 text-[10px] text-text-faint truncate", detail.join(" · ")));

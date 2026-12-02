@@ -699,12 +699,19 @@ function decisionRows(
     if (id) labels.set(id, y);
     const rating = y === 1 && id ? local.sceneRatings.get(id) : undefined;
     const logged = id ? history.decisionDates.get(id) : undefined;
-    const at = logged ?? (y === 0 && id ? history.skipDates.get(id) : undefined) ?? m.added;
+    const at = decidedAt(m, id, y, logged, history);
     const feats = movieFeatures(m, local.opinions).map(({ k, g, r, favorite, t }) => ({ k, g, r, favorite, t }));
     rows.push({ feats, y, rating, at, inApp: logged !== undefined, released: m.releaseDate });
     signature.push(`${m.id}:${y}:${rating ?? ""}:${logged ?? ""}`);
   }
   return { rows, signature: signature.join(","), removed, labels };
+}
+
+/** When a decision was made: the app's log first, then the skip's own date, then when Whisparr got the scene. */
+function decidedAt(m: WhisparrScene, id: string | undefined, y: 0 | 1, logged: string | undefined, history: DecisionHistory): string | undefined {
+  if (logged) return logged;
+  const skipped = y === 0 && id ? history.skipDates.get(id) : undefined;
+  return skipped ?? m.added;
 }
 
 /** The decisions the scorer would train on right now, for `scripts/scorer-eval.ts`. */
@@ -1098,7 +1105,7 @@ function checkRecent(rows: Example[]): void {
   assert.equal(fromApp?.inApp, true, "enough in-app decisions: tested on them");
   assert.ok((fromApp?.auc ?? 1) < 0.5, `tested on the newest in-app decisions, got ${fromApp?.auc}`);
 
-  const labels = new Map<string, 0 | 1>([...Array(30).keys()].map((i) => [`s${i}`, (i % 2) as 0 | 1]));
+  const labels = new Map<string, 0 | 1>([...new Array(30).keys()].map((i) => [`s${i}`, (i % 2) as 0 | 1]));
   const seen = (flip: boolean) => [...labels].map(([stashId, y]) => ({ stashId, score: (y === 1) !== flip ? 80 : 20, at: "" }));
   assert.equal(liveAuc(seen(false), labels).auc, 1, "scores shown match what was decided");
   assert.equal(liveAuc(seen(true), labels).auc, 0);
