@@ -8,6 +8,8 @@ export interface WhisparrScene {
   hasFile: boolean;
   title?: string;
   added?: string;
+  /** When the scene was released (ISO date). */
+  releaseDate?: string;
   tags?: number[];
   studioForeignId?: string;
   studioTitle?: string;

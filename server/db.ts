@@ -54,6 +54,12 @@ const SCHEMA = `
     model TEXT
   );
   CREATE INDEX IF NOT EXISTS decision_log_stash ON decision_log (stash_id, at);
+  -- What performers look like on StashDB, for the Preference Scorer; data is NULL for performers StashDB doesn't know.
+  CREATE TABLE IF NOT EXISTS performer_attributes (
+    id TEXT PRIMARY KEY,
+    data TEXT,
+    fetched_at TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT

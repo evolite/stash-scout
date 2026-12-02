@@ -6,7 +6,8 @@ import type { AppConfig } from "./config.js";
 import { isLocalStashConfigured, isWhisparrConfigured } from "./config.js";
 import type { LocalStashClient, Opinion } from "./localStashClient.js";
 import { AUTO_TAG_LABEL, SKIP_TAG_LABEL, type WhisparrClient, type WhisparrScene } from "./whisparrClient.js";
-import type { Scene, ScenePreference, ScoreFactor } from "../shared/types.js";
+import type { PerformerAttributes, Scene, ScenePreference, ScoreFactor } from "../shared/types.js";
+import { typeKeys, type PerformerTypes } from "./performerAttributes.js";
 import type { LoggedScore } from "./decisionLog.js";
 
 /**
@@ -24,7 +25,14 @@ import type { LoggedScore } from "./decisionLog.js";
  * own plays left out, and plays weighting unrated adds) was tried on 2026-12-02 and dropped: AUC 0.814
  * with or without it, input weights near 0, and scores still didn't follow watching (ρ 0.00). Plays do
  * follow ratings (ρ 0.20, watch time 0.31), so the ratings already carry what they say.
- * A logistic regression with never-negative weights combines the six inputs, and the result is
+ * Performers' looks on StashDB (ethnicity, hair, eyes, height, cup, breasts, tattoos, piercings,
+ * age in the scene) give a new face a score before there's any history: each look gets a smoothed add
+ * rate like a performer does, and a performer's type score is the mean over their looks. On 2026-12-02
+ * it lifted AUC on scenes with no known performer from 0.765 to 0.849 (0.814 → 0.819 overall).
+ * Release date alone predicts add vs skip (AUC 0.81: library adds are older, feed skips new), and age
+ * in the scene partly tracks it, but on scenes released in the last year age still helped new faces
+ * (0.701 without it, 0.744 with; few decisions), so it stays.
+ * A logistic regression with never-negative weights combines the seven inputs, and the result is
  * Platt-calibrated on held-out folds: 80 ≈ "about 80% of scenes like this get added" (classes
  * weighted equally, 50 = no lean).
  */
@@ -38,9 +46,11 @@ interface Feature {
   /** The raw 0-100 rating, for showing. */
   rating?: number;
   favorite?: boolean;
+  /** A performer's looks on StashDB as feature keys (see `typeKeys`), so a new face can be read by type. */
+  t?: string[];
 }
 
-type Input = Pick<Feature, "k" | "g" | "r" | "favorite">;
+type Input = Pick<Feature, "k" | "g" | "r" | "favorite" | "t">;
 
 export interface Example {
   feats: Input[];
@@ -51,12 +61,16 @@ export interface Example {
   at?: string;
   /** Made in the app (in the decision log), not imported from an existing library. */
   inApp?: boolean;
+  /** When the scene was released (ISO date), to compare decisions from the same era. */
+  released?: string;
 }
 
 /** Ratings and favourites by StashDB id, ratings already ranked against the user's others. */
 interface Opinions {
   performers: ReadonlyMap<string, { r?: number; rating?: number; favorite: boolean }>;
   studios: ReadonlyMap<string, { r?: number; rating?: number; favorite: boolean }>;
+  /** Performers' looks from StashDB, by id. */
+  types?: ReadonlyMap<string, PerformerAttributes>;
 }
 
 const NO_OPINIONS: Opinions = { performers: new Map(), studios: new Map() };
@@ -102,6 +116,8 @@ const LEVEL2_L2 = 0.01;
 const SEED = 1;
 const MAX_REASONS = 3;
 const RATINGS_TTL_MS = 10 * 60_000;
+/** StashDB requests (100 performers each) per refresh for looks not cached yet, so browsing keeps the rate limit. */
+const TYPE_FETCH_REQUESTS = 3;
 
 const round2 = (x: number | undefined) => (x === undefined ? undefined : Math.round(x * 100) / 100);
 
@@ -110,17 +126,28 @@ function withOpinion(f: Pick<Feature, "k" | "n" | "g">, id: string, ops: Opinion
   return o ? { ...f, r: o.r, rating: o.rating, favorite: o.favorite || undefined } : f;
 }
 
+function withType(f: Feature, attrs: Partial<PerformerAttributes> | undefined, date: string | null | undefined): Feature {
+  const t = attrs ? typeKeys(attrs, date) : [];
+  return t.length > 0 ? { ...f, t } : f;
+}
+
 function movieFeatures(m: WhisparrScene, ops: Opinions = NO_OPINIONS): Feature[] {
   const out: Feature[] = [];
   if (m.studioForeignId) out.push(withOpinion({ k: `s:${m.studioForeignId}`, n: m.studioTitle ?? m.studioForeignId, g: "studio" }, m.studioForeignId, ops));
-  (m.performerForeignIds ?? []).forEach((id, i) => out.push(withOpinion({ k: `p:${id}`, n: m.performerNames?.[i] ?? id, g: "performers" }, id, ops)));
+  (m.performerForeignIds ?? []).forEach((id, i) =>
+    out.push(withType(withOpinion({ k: `p:${id}`, n: m.performerNames?.[i] ?? id, g: "performers" }, id, ops), ops.types?.get(id), m.releaseDate)),
+  );
   return out;
 }
 
-function sceneFeatures(s: Pick<Scene, "studio" | "performers">, ops: Opinions = NO_OPINIONS): Feature[] {
+/** A feed scene's features; its performers' looks come with the scene, or from the cache. */
+function sceneFeatures(s: Pick<Scene, "studio" | "performers" | "release_date">, ops: Opinions = NO_OPINIONS): Feature[] {
   const out: Feature[] = [];
   if (s.studio) out.push(withOpinion({ k: `s:${s.studio.id}`, n: s.studio.name, g: "studio" }, s.studio.id, ops));
-  for (const p of s.performers) out.push(withOpinion({ k: `p:${p.performer.id}`, n: p.performer.name, g: "performers" }, p.performer.id, ops));
+  for (const { performer: p } of s.performers) {
+    const attrs = p.birth_date === undefined ? ops.types?.get(p.id) : p;
+    out.push(withType(withOpinion({ k: `p:${p.id}`, n: p.name, g: "performers" }, p.id, ops), attrs, s.release_date));
+  }
   return out;
 }
 
@@ -227,7 +254,7 @@ function smoothedWeights(rows: Example[], rowWeight: number[]): Map<string, numb
     const wt = rowWeight[i];
     total += wt;
     if (r.y === 1) addMass += wt;
-    for (const k of new Set(r.feats.map((f) => f.k))) {
+    for (const k of new Set(r.feats.flatMap((f) => [f.k, ...(f.t ?? [])]))) {
       const c = counts.get(k) ?? { n: 0, a: 0, s: 0 };
       c.n++;
       if (r.y === 1) c.a += wt;
@@ -249,21 +276,33 @@ function smoothedWeights(rows: Example[], rowWeight: number[]): Map<string, numb
  * per person. A scene's input value is the sum of its parts:
  * - studio, studioRating, studioFavorite: the studio's history, rating rank and favourite;
  * - performers: history averaged as sum / sqrt(n), so a big cast doesn't swamp the studio;
- * - performerRating: mean rating rank of the rated performers; performerFavorite: 1 if any is a favourite.
+ * - performerRating: mean rating rank of the rated performers; performerFavorite: 1 if any is a favourite;
+ * - performerType: mean over performers of how their looks fare (each look's smoothed add rate, averaged).
  */
 const INPUT_NAMES = {
-  studio: { history: "studio", rating: "studioRating", favorite: "studioFavorite" },
-  performers: { history: "performers", rating: "performerRating", favorite: "performerFavorite" },
+  studio: { history: "studio", rating: "studioRating", favorite: "studioFavorite", type: "studioType" },
+  performers: { history: "performers", rating: "performerRating", favorite: "performerFavorite", type: "performerType" },
 } as const;
 
-type Part = { k: string; input: string; v: number };
+const TYPE_INPUT = INPUT_NAMES.performers.type;
 
-function partsOf(f: Input, w: Map<string, number>, divideBy: { history: number; rating: number; favorite: number }): Part[] {
+type Part = { k: string; input: string; v: number };
+type Divisors = { history: number; rating: number; favorite: number; type: number };
+
+/** How a performer's looks fare with the user: the mean smoothed log-odds of the looks seen often enough. */
+function typeScore(f: Input, w: Map<string, number>): number | undefined {
+  const known = (f.t ?? []).filter((k) => w.has(k));
+  return known.length > 0 ? known.reduce((a, k) => a + w.get(k)!, 0) / known.length : undefined;
+}
+
+function partsOf(f: Input, w: Map<string, number>, divideBy: Divisors): Part[] {
   const names = INPUT_NAMES[f.g];
   const out: Part[] = [];
   if (w.has(f.k)) out.push({ k: f.k, input: names.history, v: w.get(f.k)! / divideBy.history });
   if (f.r !== undefined) out.push({ k: f.k, input: names.rating, v: f.r / divideBy.rating });
   if (f.favorite) out.push({ k: f.k, input: names.favorite, v: 1 / divideBy.favorite });
+  const type = typeScore(f, w);
+  if (type !== undefined) out.push({ k: f.k, input: names.type, v: type / divideBy.type });
   return out;
 }
 
@@ -275,8 +314,9 @@ function inputParts(w: Map<string, number>, feats: Input[]): Part[] {
     history: Math.sqrt(ps.filter((f) => w.has(f.k)).length),
     rating: ps.filter((f) => f.r !== undefined).length,
     favorite: ps.filter((f) => f.favorite).length,
+    type: ps.filter((f) => typeScore(f, w) !== undefined).length,
   };
-  const studio = { history: 1, rating: 1, favorite: 1 };
+  const studio = { history: 1, rating: 1, favorite: 1, type: 1 };
   return fs.flatMap((f) => partsOf(f, w, f.g === "studio" ? studio : performers));
 }
 
@@ -411,6 +451,8 @@ interface TrainedModel extends Level2 {
   recentAuc?: number;
   /** Whether recentAuc was tested on decisions made in the app rather than on all dated ones. */
   recentInApp?: boolean;
+  /** Held-out AUC on the decisions `TrainOptions.subset` picks; for the eval script. */
+  subsetAuc?: number;
 }
 
 const MIN_RATED_FOR_CORRELATION = 20;
@@ -474,17 +516,17 @@ function thresholdTable(points: { s: number; y: 0 | 1 }[]): ThresholdRow[] {
 }
 
 /** Stratified k-fold: every decision scored by a model that didn't learn from it. */
-function crossValidate(adds: Example[], skips: Example[]) {
+function crossValidate(adds: Example[], skips: Example[]): { heldOut: { x: number; y: 0 | 1; r: Example }[]; ratedHeldOut: { x: number; rating: number }[] } {
   const rand = rng(SEED);
   const pos = shuffle(adds, rand);
   const neg = shuffle(skips, rand);
-  const heldOut: { x: number; y: 0 | 1 }[] = [];
+  const heldOut: { x: number; y: 0 | 1; r: Example }[] = [];
   const ratedHeldOut: { x: number; rating: number }[] = [];
   for (let f = 0; f < FOLDS; f++) {
     const m = fitLevels([...pos.filter((_, i) => i % FOLDS !== f), ...neg.filter((_, i) => i % FOLDS !== f)]);
     for (const r of [...pos.filter((_, i) => i % FOLDS === f), ...neg.filter((_, i) => i % FOLDS === f)]) {
       const x = logitOf(m, r.feats);
-      heldOut.push({ x, y: r.y });
+      heldOut.push({ x, y: r.y, r });
       if (r.y === 1 && r.rating !== undefined) ratedHeldOut.push({ x, rating: r.rating });
     }
   }
@@ -509,8 +551,29 @@ function recentFields(rows: Example[]): Pick<TrainedModel, "recentAuc" | "recent
   return recent ? { recentAuc: recent.auc, recentInApp: recent.inApp } : {};
 }
 
+export interface TrainOptions {
+  /** Learn the user's type from performers' looks (default true). */
+  attributes?: boolean;
+  /** Also report the held-out AUC on these decisions (eval script only: functions can't reach the worker). */
+  subset?: (r: Example) => boolean;
+}
+
+/** The rows as training sees them with some inputs switched off, to measure what each one adds. */
+function withOptions(rows: Example[], opts: TrainOptions): Example[] {
+  if (opts.attributes !== false) return rows;
+  return rows.map((r) => ({ ...r, feats: r.feats.map(({ t: _t, ...f }) => f) }));
+}
+
+function subsetAuc(heldOut: { x: number; y: 0 | 1; r: Example }[], subset: TrainOptions["subset"]): number | undefined {
+  if (!subset) return undefined;
+  const points = heldOut.filter((p) => subset(p.r)).map((p) => ({ s: p.x, y: p.y }));
+  const adds = points.filter((p) => p.y === 1).length;
+  return adds > 0 && adds < points.length ? auc(points) : undefined;
+}
+
 /** Stratified k-fold: held-out predictions calibrate the final model and measure its AUC. */
-export function train(rows: Example[]): TrainedModel | null {
+export function train(allRows: Example[], opts: TrainOptions = {}): TrainedModel | null {
+  const rows = withOptions(allRows, opts);
   const adds = rows.filter((r) => r.y === 1);
   const skips = rows.filter((r) => r.y === 0);
   if (adds.length < MIN_PER_LABEL || skips.length < MIN_PER_LABEL) return null;
@@ -530,6 +593,7 @@ export function train(rows: Example[]): TrainedModel | null {
         ? spearman(ratedHeldOut.map((p) => p.x), ratedHeldOut.map((p) => p.rating))
         : undefined,
     ...recentFields(rows),
+    subsetAuc: subsetAuc(heldOut, opts.subset),
   };
 }
 
@@ -572,6 +636,7 @@ function scoreFeatures(model: TrainedModel, features: Feature[]): ScenePreferenc
   const shares = shapley(parts.map((c) => c.v), prob);
   const perKey = new Map<string, number>();
   parts.forEach((c, i) => perKey.set(c.k, (perKey.get(c.k) ?? 0) + shares[i]));
+  const onlyLooks = new Set([...perKey.keys()].filter((k) => parts.every((c) => c.k !== k || c.input === TYPE_INPUT)));
   const factors: ScoreFactor[] = [...perKey].map(([k, share]) => {
     const f = byKey.get(k)!;
     const [adds, skips] = model.evidence.get(k) ?? [0, 0];
@@ -583,6 +648,7 @@ function scoreFeatures(model: TrainedModel, features: Feature[]): ScenePreferenc
       skips,
       ...(f.rating !== undefined ? { rating: f.rating } : {}),
       ...(f.favorite ? { favorite: true } : {}),
+      ...(onlyLooks.has(k) ? { looks: true } : {}),
     };
   });
   factors.sort((a, b) => Math.abs(b.points) - Math.abs(a.points));
@@ -634,14 +700,20 @@ function decisionRows(
     const rating = y === 1 && id ? local.sceneRatings.get(id) : undefined;
     const logged = id ? history.decisionDates.get(id) : undefined;
     const at = logged ?? (y === 0 && id ? history.skipDates.get(id) : undefined) ?? m.added;
-    rows.push({ feats: movieFeatures(m, local.opinions).map(({ k, g, r, favorite }) => ({ k, g, r, favorite })), y, rating, at, inApp: logged !== undefined });
+    const feats = movieFeatures(m, local.opinions).map(({ k, g, r, favorite, t }) => ({ k, g, r, favorite, t }));
+    rows.push({ feats, y, rating, at, inApp: logged !== undefined, released: m.releaseDate });
     signature.push(`${m.id}:${y}:${rating ?? ""}:${logged ?? ""}`);
   }
   return { rows, signature: signature.join(","), removed, labels };
 }
 
 /** The decisions the scorer would train on right now, for `scripts/scorer-eval.ts`. */
-export async function collectRows(whisparr: WhisparrClient, localStash: LocalStashClient, history: DecisionHistory = NO_HISTORY): Promise<Example[]> {
+export async function collectRows(
+  whisparr: WhisparrClient,
+  localStash: LocalStashClient,
+  history: DecisionHistory = NO_HISTORY,
+  types?: ReadonlyMap<string, PerformerAttributes>,
+): Promise<Example[]> {
   const [movies, skipTag, autoTag, sceneRatings, raw] = await Promise.all([
     whisparr.getMovies(),
     whisparr.findTagId(SKIP_TAG_LABEL),
@@ -649,7 +721,7 @@ export async function collectRows(whisparr: WhisparrClient, localStash: LocalSta
     localStash.getRatings(),
     localStash.getOpinions(),
   ]);
-  const local: LocalData = { at: Date.now(), sceneRatings, opinions: { performers: toOpinions(raw.performers), studios: toOpinions(raw.studios) }, version: opinionsVersion(raw) };
+  const local: LocalData = { at: Date.now(), sceneRatings, opinions: { performers: toOpinions(raw.performers), studios: toOpinions(raw.studios), types }, version: opinionsVersion(raw) };
   return decisionRows(movies, { skipTag, autoTag }, local, history).rows;
 }
 
@@ -703,6 +775,8 @@ export class PreferenceScorer {
     private readonly localStash: LocalStashClient,
     /** When decisions were made and what they scored (Whisparr's own date is the migration's for migrated skips). */
     private readonly history: () => DecisionHistory = () => NO_HISTORY,
+    /** Performers' looks from StashDB, cached in the app's database. */
+    private readonly types?: PerformerTypes,
   ) {}
 
   /** What the scorer needs and doesn't have: it learns from decisions in Whisparr and opinions in local Stash. */
@@ -756,12 +830,14 @@ export class PreferenceScorer {
         this.whisparr.findTagId(AUTO_TAG_LABEL),
         this.currentLocal(),
       ]);
-      this.opinions = local.opinions;
+      // Looks are fetched a few batches at a time in the background; the model retrains as they arrive.
+      void this.types?.fill(movies.flatMap((m) => m.performerForeignIds ?? []), TYPE_FETCH_REQUESTS);
+      this.opinions = { ...local.opinions, types: this.types?.cached() };
       const history = this.history();
-      const { rows, signature, removed, labels } = decisionRows(movies, { skipTag, autoTag }, local, history);
+      const { rows, signature, removed, labels } = decisionRows(movies, { skipTag, autoTag }, { ...local, opinions: this.opinions }, history);
       this.live = liveAuc(history.scores, labels);
       this.error = undefined;
-      this.wanted = `opinions:${local.version},${signature}`;
+      this.wanted = `opinions:${local.version},types:${this.types?.version ?? 0},${signature}`;
       if (this.wanted !== this.trainedOn && !this.training) this.training = this.trainLoop(rows, removed);
       // Only the very first model is waited for; after that the current one keeps scoring.
       if (!this.model && this.training) await this.training;
@@ -852,7 +928,7 @@ export class PreferenceScorer {
   }
 
   /** Score for one scene with the current model; null without a model or known features. */
-  async score(scene: Pick<Scene, "studio" | "performers">): Promise<ScenePreference | null> {
+  async score(scene: Pick<Scene, "studio" | "performers" | "release_date">): Promise<ScenePreference | null> {
     await this.refresh();
     return this.model ? scoreFeatures(this.model, sceneFeatures(scene, this.opinions)) : null;
   }
@@ -860,6 +936,7 @@ export class PreferenceScorer {
   /** Returns copies with `preference` set; never mutates scenes held in feed caches. */
   async annotate<T extends { scenes: Scene[] }>(result: T): Promise<T> {
     if (!this.cfg.preferenceScoring) return result;
+    this.types?.remember(result.scenes);
     await this.refresh();
     const model = this.model;
     if (!model) return result;
@@ -1031,17 +1108,45 @@ function checkRecent(rows: Example[]): void {
 }
 
 function checkFeatures(): void {
-  const ops: Opinions = { performers: new Map([["P", { r: 0.4, rating: 90, favorite: true }]]), studios: new Map([["S", { r: -0.1, rating: 70, favorite: false }]]) };
-  const fromMovie = movieFeatures({ id: 1, monitored: true, hasFile: false, studioForeignId: "S", studioTitle: "Studio", performerForeignIds: ["P", "Q"], performerNames: ["Pat", "Quinn"], genres: ["VR"] }, ops);
+  const pat: PerformerAttributes = { id: "P", gender: "FEMALE", birth_date: "2000-01-01", ethnicity: null, hair_color: "RED", eye_color: null, height: null, cup_size: null, breast_type: null, tattoos: null, piercings: null };
+  const ops: Opinions = { performers: new Map([["P", { r: 0.4, rating: 90, favorite: true }]]), studios: new Map([["S", { r: -0.1, rating: 70, favorite: false }]]), types: new Map([["P", pat]]) };
+  const fromMovie = movieFeatures({ id: 1, monitored: true, hasFile: false, studioForeignId: "S", studioTitle: "Studio", performerForeignIds: ["P", "Q"], performerNames: ["Pat", "Quinn"], genres: ["VR"], releaseDate: "2024-06-01T00:00:00Z" }, ops);
   const fromScene = sceneFeatures(
     {
       studio: { id: "S", name: "Studio" },
-      performers: [{ performer: { id: "P", name: "Pat", gender: null }, as: null }, { performer: { id: "Q", name: "Quinn", gender: null }, as: null }],
+      release_date: "2024-06-01",
+      performers: [{ performer: { ...pat, name: "Pat" }, as: null }, { performer: { id: "Q", name: "Quinn", gender: null }, as: null }],
     },
-    ops,
+    { ...ops, types: new Map() },
   );
+  assert.deepEqual(fromMovie.find((x) => x.n === "Pat")!.t, ["a:FEMALE:hair=RED", "a:FEMALE:age=22-25"], "looks and age in the scene");
   assert.deepEqual(fromMovie, fromScene, "Whisparr and StashDB scenes map to the same features, ratings and favourites");
   assert.deepEqual(fromMovie.map((x) => [x.n, x.rating, x.favorite]), [["Studio", 70, undefined], ["Pat", 90, true], ["Quinn", undefined, undefined]], "tags are not used");
+}
+
+function checkTypes(): void {
+  // Every performer is new, so only their looks say anything: blondes are added, redheads skipped.
+  const look = (hair: string) => [`a:FEMALE:hair=${hair}`, "a:FEMALE:ethnicity=X"];
+  const rows: Example[] = [];
+  for (let i = 0; i < 120; i++) {
+    const blonde = i % 2 === 0;
+    const flip = i % 9 === 0;
+    rows.push({ feats: [{ k: `p:n${i}`, g: "performers", t: look(blonde ? "BLONDE" : "RED") }], y: blonde !== flip ? 1 : 0 });
+  }
+  const m = train(rows)!;
+  assert.ok((m.beta.get(TYPE_INPUT) ?? 0) > 0.3, `looks carry the decision, got weight ${m.beta.get(TYPE_INPUT)}`);
+  assert.ok(m.auc > 0.75, `new faces are scored by their looks, got AUC ${m.auc}`);
+  const blonde = scoreFeatures(m, [{ k: "p:new1", n: "New1", g: "performers", t: look("BLONDE") }])!;
+  const red = scoreFeatures(m, [{ k: "p:new2", n: "New2", g: "performers", t: look("RED") }])!;
+  assert.ok(blonde.score > 60 && red.score < 40, `your type scores high, not your type low (${blonde.score}, ${red.score})`);
+  assert.equal(blonde.factors[0].looks, true, "the breakdown says it's only their looks");
+  assert.deepEqual(blonde.unknown, [], "a new face with known looks isn't unknown");
+  assert.equal(scoreFeatures(m, [{ k: "p:new3", n: "New3", g: "performers", t: ["a:MALE:hair=GREY"] }]), null, "looks never seen say nothing");
+
+  const off = train(rows, { attributes: false })!;
+  assert.ok(Math.abs(off.auc - 0.5) < 0.05, `without looks new faces can't be told apart, got AUC ${off.auc}`);
+  const sub = train(rows, { subset: (r) => r.feats[0].t![0].endsWith("BLONDE") })!;
+  assert.ok(sub.subsetAuc !== undefined, "the eval script can measure a subset");
 }
 
 function demo(): void {
@@ -1055,6 +1160,7 @@ function demo(): void {
   checkRatings();
   checkRecent(rows);
   checkFeatures();
+  checkTypes();
   console.log("preferenceScorer.ts self-check passed");
 }
 

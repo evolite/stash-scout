@@ -87,6 +87,7 @@ function factorRow(f: ScoreFactor): HTMLElement {
   const detail = [
     f.rating !== undefined ? `★ ${f.rating}` : null,
     f.favorite ? "♥ favourite" : null,
+    f.looks ? (f.points > 0 ? "new face, your type" : "new face, not your usual type") : null,
     f.adds + f.skips > 0 ? `${f.adds} added, ${f.skips} skipped` : null,
   ].filter(Boolean);
   if (detail.length > 0) row.appendChild(el("span", "col-span-2 text-[10px] text-text-faint truncate", detail.join(" · ")));

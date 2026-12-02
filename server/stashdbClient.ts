@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import type { AppConfig } from "./config.js";
-import type { Scene, PerformerDetails, StudioDetails, PerformerResult } from "../shared/types.js";
+import type { Scene, PerformerDetails, StudioDetails, PerformerResult, PerformerAttributes } from "../shared/types.js";
 import { capMap } from "./cacheUtil.js";
 
 type SetModifier = "INCLUDES" | "INCLUDES_ALL" | "EXCLUDES";
@@ -61,6 +61,9 @@ const PERFORMER_FIELDS = `
   piercings { location description }
 `;
 
+/** Performer fields the Preference Scorer learns the user's "type" from. */
+const PERFORMER_ATTRIBUTE_FIELDS = "id gender birth_date ethnicity hair_color eye_color height cup_size breast_type tattoos { location } piercings { location }";
+
 function performerHasCriteria(c: PerformerClientCriteria): boolean {
   return !!(c.eye_color || c.hair_color || c.cup_size || c.height) || c.hasTattoos !== undefined || c.hasPiercings !== undefined;
 }
@@ -96,7 +99,7 @@ const SCENE_FIELDS = `
   studio { id name }
   tags { id name }
   images { id url width height }
-  performers { performer { id name gender } as }
+  performers { performer { name ${PERFORMER_ATTRIBUTE_FIELDS} } as }
 `;
 
 const MAX_PER_PAGE = 40;
@@ -559,6 +562,14 @@ export class StashDBClient {
   }
   findPerformersByIds(ids: string[]): Promise<{ id: string; name: string }[]> {
     return this.findByIds("findPerformer", ids);
+  }
+  /** What a performer looks like, for the Preference Scorer; 100 performers per request. */
+  async getPerformerAttributes(ids: string[]): Promise<PerformerAttributes[]> {
+    const out: PerformerAttributes[] = [];
+    for (let i = 0; i < ids.length; i += MAX_LOOKUP_IDS) {
+      out.push(...(await this.findByIds<PerformerAttributes>("findPerformer", ids.slice(i, i + MAX_LOOKUP_IDS), PERFORMER_ATTRIBUTE_FIELDS))); // NOSONAR
+    }
+    return out;
   }
   async findStudios(text: string): Promise<{ id: string; name: string }[]> {
     const data = await gql<{ queryStudios: { studios: { id: string; name: string }[] } }>(

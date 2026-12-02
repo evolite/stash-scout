@@ -6,10 +6,25 @@ export interface Scene {
   studio: { id: string; name: string } | null;
   tags: { id: string; name: string }[];
   images: { id: string; url: string; width: number; height: number }[];
-  performers: { performer: { id: string; name: string; gender: string | null }; as: string | null }[];
+  performers: { performer: { id: string; name: string; gender: string | null } & Partial<Omit<PerformerAttributes, "id" | "gender">>; as: string | null }[];
   sourceLabel?: string;
   /** 0-100: how likely this scene is to be added rather than skipped (Preference Scorer). */
   preference?: ScenePreference;
+}
+
+/** What a performer looks like on StashDB, which the Preference Scorer learns the user's "type" from. */
+export interface PerformerAttributes {
+  id: string;
+  gender: string | null;
+  birth_date: string | null;
+  ethnicity: string | null;
+  hair_color: string | null;
+  eye_color: string | null;
+  height: number | null;
+  cup_size: string | null;
+  breast_type: string | null;
+  tattoos: { location: string }[] | null;
+  piercings: { location: string }[] | null;
 }
 
 export type ScoreFactorKind = "studio" | "performer";
@@ -25,6 +40,8 @@ export interface ScoreFactor {
   /** The user's 0-100 rating in local Stash. */
   rating?: number;
   favorite?: boolean;
+  /** Scored only by how the user takes to performers who look like this one (a new face). */
+  looks?: boolean;
 }
 
 export interface ScenePreference {
