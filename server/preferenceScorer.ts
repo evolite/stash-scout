@@ -437,12 +437,27 @@ interface ThresholdRow {
   recall: number;
 }
 
+export interface ScoreHistogram {
+  adds: number[];
+  skips: number[];
+}
+
+const HISTOGRAM_BANDS = 10;
+
+function histogramOf(points: { s: number; y: 0 | 1 }[]): ScoreHistogram {
+  const out: ScoreHistogram = { adds: new Array<number>(HISTOGRAM_BANDS).fill(0), skips: new Array<number>(HISTOGRAM_BANDS).fill(0) };
+  for (const p of points) (p.y === 1 ? out.adds : out.skips)[Math.min(HISTOGRAM_BANDS - 1, Math.floor(p.s / 10))]++;
+  return out;
+}
+
 interface TrainedModel extends Level2 {
   platt: { a: number; c: number };
   auc: number;
   adds: number;
   skips: number;
   thresholds: ThresholdRow[];
+  /** Held-out scores in ten bands (0-9 ... 90-100), counted separately for adds and skips. */
+  histogram: ScoreHistogram;
   /** Adds and skips per studio and performer, for explaining a score. */
   evidence: Map<string, [adds: number, skips: number]>;
   /** Held-out rank correlation of score with rating, among rated adds; absent with too few. */
@@ -579,6 +594,7 @@ export function train(allRows: Example[], opts: TrainOptions = {}): TrainedModel
   if (adds.length < MIN_PER_LABEL || skips.length < MIN_PER_LABEL) return null;
   const { heldOut, ratedHeldOut } = crossValidate(adds, skips);
   const platt = fitPlatt(heldOut);
+  const calibrated = heldOut.map((p) => ({ s: Math.round(100 * sigmoid(platt.a * p.x + platt.c)), y: p.y }));
   const model = fitLevels(rows);
   return {
     ...model,
@@ -587,7 +603,8 @@ export function train(allRows: Example[], opts: TrainOptions = {}): TrainedModel
     auc: auc(heldOut.map((p) => ({ s: p.x, y: p.y }))),
     adds: adds.length,
     skips: skips.length,
-    thresholds: thresholdTable(heldOut.map((p) => ({ s: Math.round(100 * sigmoid(platt.a * p.x + platt.c)), y: p.y }))),
+    thresholds: thresholdTable(calibrated),
+    histogram: histogramOf(calibrated),
     ratingCorrelation:
       ratedHeldOut.length >= MIN_RATED_FOR_CORRELATION
         ? spearman(ratedHeldOut.map((p) => p.x), ratedHeldOut.map((p) => p.rating))
@@ -747,6 +764,12 @@ export interface PreferenceStatus {
   /** Decisions behind liveAuc. */
   liveDecisions: number;
   thresholds?: ThresholdRow[];
+  /** How much each input counts in the model (never negative), by input name. */
+  weights?: Record<string, number>;
+  /** Held-out scores of adds and skips in ten bands, to show how far apart they land. */
+  histogram?: ScoreHistogram;
+  /** Performers in your decisions whose looks are known. */
+  looks: number;
   autoAddMinScore: number | null;
   sortPages: boolean;
   error?: string;
@@ -758,7 +781,7 @@ export class PreferenceScorer {
   private wanted = "";
   private training: Promise<void> | null = null;
   private worker?: Worker;
-  private counts = { adds: 0, skips: 0, removed: 0, rated: 0, inApp: 0, opinions: { performers: 0, studios: 0 } };
+  private counts = { adds: 0, skips: 0, removed: 0, rated: 0, inApp: 0, looks: 0, opinions: { performers: 0, studios: 0 } };
   private live: { auc?: number; n: number } = { n: 0 };
   private error?: string;
   private local: LocalData | null = null;
@@ -856,6 +879,7 @@ export class PreferenceScorer {
         removed,
         rated: rows.filter((r) => r.rating !== undefined).length,
         inApp: rows.filter((r) => r.inApp).length,
+        looks: new Set(rows.flatMap((r) => r.feats.filter((f) => f.t?.length).map((f) => f.k))).size,
         opinions: { performers: this.opinions.performers.size, studios: this.opinions.studios.size },
       };
     } catch (err) {
@@ -906,14 +930,14 @@ export class PreferenceScorer {
     const live = { liveAuc: round2(this.live.auc), liveDecisions: this.live.n };
     if (!enabled) return { enabled, state: "off", ...this.counts, ...live, autoAddMinScore, sortPages };
     const missing = this.missingConnection();
-    if (missing) return { enabled, state: "unavailable", adds: 0, skips: 0, removed: 0, rated: 0, inApp: 0, liveDecisions: 0, opinions: { performers: 0, studios: 0 }, autoAddMinScore, sortPages, error: missing };
+    if (missing) return { enabled, state: "unavailable", adds: 0, skips: 0, removed: 0, rated: 0, inApp: 0, looks: 0, liveDecisions: 0, opinions: { performers: 0, studios: 0 }, autoAddMinScore, sortPages, error: missing };
     if (wait || !this.model) await this.refresh();
     else void this.refresh();
     const liveNow = { liveAuc: round2(this.live.auc), liveDecisions: this.live.n };
     if (this.error && !this.model) return { enabled, state: "unavailable", ...this.counts, ...liveNow, autoAddMinScore, sortPages, error: this.error };
     if (!this.model) return { enabled, state: this.training ? "training" : "not-enough-data", ...this.counts, ...liveNow, autoAddMinScore, sortPages };
     const m = this.model;
-    return { enabled, state: "ready", ...this.counts, ...liveNow, auc: round2(m.auc), ratingCorrelation: round2(m.ratingCorrelation), recentAuc: round2(m.recentAuc), recentInApp: m.recentInApp, thresholds: m.thresholds, autoAddMinScore, sortPages };
+    return { enabled, state: "ready", ...this.counts, ...liveNow, auc: round2(m.auc), ratingCorrelation: round2(m.ratingCorrelation), recentAuc: round2(m.recentAuc), recentInApp: m.recentInApp, thresholds: m.thresholds, weights: Object.fromEntries([...m.beta].map(([k, v]) => [k, round2(v)!])), histogram: m.histogram, autoAddMinScore, sortPages };
   }
 
   /** Names the current model, so a logged score says which model gave it; null without one. */
@@ -1067,6 +1091,11 @@ function checkLabels(): void {
 }
 
 function checkThresholds(model: TrainedModel): void {
+  const h = model.histogram;
+  assert.equal(h.adds.reduce((a, b) => a + b, 0), model.adds, "every held-out add is in the histogram");
+  assert.equal(h.skips.reduce((a, b) => a + b, 0), model.skips);
+  const mean = (xs: number[]) => xs.reduce((a, x, i) => a + x * i, 0) / xs.reduce((a, b) => a + b, 0);
+  assert.ok(mean(h.adds) > mean(h.skips), "adds land higher than skips");
   const t = model.thresholds;
   assert.equal(t.length, 10);
   for (let i = 1; i < t.length; i++) {

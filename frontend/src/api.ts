@@ -16,6 +16,12 @@ export interface PreferenceStatus {
   liveAuc?: number;
   liveDecisions: number;
   thresholds?: { t: number; precision: number; recall: number }[];
+  /** How much each input counts in the model, by input name. */
+  weights?: Record<string, number>;
+  /** Held-out scores of adds and skips in ten bands (0-9 ... 90-100). */
+  histogram?: { adds: number[]; skips: number[] };
+  /** Performers in your decisions whose looks are known. */
+  looks: number;
   autoAddMinScore: number | null;
   sortPages: boolean;
   error?: string;
