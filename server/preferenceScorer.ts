@@ -238,21 +238,33 @@ function smoothedWeights(rows: Example[], rowWeight: number[]): Map<string, numb
  * - performers: history averaged as sum / sqrt(n), so a big cast doesn't swamp the studio;
  * - performerRating: mean rating rank of the rated performers; performerFavorite: 1 if any is a favourite.
  */
-function inputParts(w: Map<string, number>, feats: Input[]): { k: string; input: string; v: number }[] {
+const INPUT_NAMES = {
+  studio: { history: "studio", rating: "studioRating", favorite: "studioFavorite" },
+  performers: { history: "performers", rating: "performerRating", favorite: "performerFavorite" },
+} as const;
+
+type Part = { k: string; input: string; v: number };
+
+function partsOf(f: Input, w: Map<string, number>, divideBy: { history: number; rating: number; favorite: number }): Part[] {
+  const names = INPUT_NAMES[f.g];
+  const out: Part[] = [];
+  if (w.has(f.k)) out.push({ k: f.k, input: names.history, v: w.get(f.k)! / divideBy.history });
+  if (f.r !== undefined) out.push({ k: f.k, input: names.rating, v: f.r / divideBy.rating });
+  if (f.favorite) out.push({ k: f.k, input: names.favorite, v: 1 / divideBy.favorite });
+  return out;
+}
+
+function inputParts(w: Map<string, number>, feats: Input[]): Part[] {
   const seen = new Set<string>();
   const fs = feats.filter((f) => !seen.has(f.k) && seen.add(f.k));
   const ps = fs.filter((f) => f.g === "performers");
-  const withHistory = ps.filter((f) => w.has(f.k)).length;
-  const rated = ps.filter((f) => f.r !== undefined).length;
-  const favs = ps.filter((f) => f.favorite).length;
-  const out: { k: string; input: string; v: number }[] = [];
-  for (const f of fs) {
-    const studio = f.g === "studio";
-    if (w.has(f.k)) out.push({ k: f.k, input: studio ? "studio" : "performers", v: studio ? w.get(f.k)! : w.get(f.k)! / Math.sqrt(withHistory) });
-    if (f.r !== undefined) out.push({ k: f.k, input: studio ? "studioRating" : "performerRating", v: studio ? f.r : f.r / rated });
-    if (f.favorite) out.push({ k: f.k, input: studio ? "studioFavorite" : "performerFavorite", v: studio ? 1 : 1 / favs });
-  }
-  return out;
+  const performers = {
+    history: Math.sqrt(ps.filter((f) => w.has(f.k)).length),
+    rating: ps.filter((f) => f.r !== undefined).length,
+    favorite: ps.filter((f) => f.favorite).length,
+  };
+  const studio = { history: 1, rating: 1, favorite: 1 };
+  return fs.flatMap((f) => partsOf(f, w, f.g === "studio" ? studio : performers));
 }
 
 function inputValues(w: Map<string, number>, feats: Input[]): Map<string, number> {
@@ -429,10 +441,8 @@ function crossValidate(adds: Example[], skips: Example[]) {
   const heldOut: { x: number; y: 0 | 1 }[] = [];
   const ratedHeldOut: { x: number; rating: number }[] = [];
   for (let f = 0; f < FOLDS; f++) {
-    const inFold = (_: Example, i: number) => i % FOLDS === f;
-    const outOfFold = (_: Example, i: number) => i % FOLDS !== f;
-    const m = fitLevels([...pos.filter(outOfFold), ...neg.filter(outOfFold)]);
-    for (const r of [...pos.filter(inFold), ...neg.filter(inFold)]) {
+    const m = fitLevels([...pos.filter((_, i) => i % FOLDS !== f), ...neg.filter((_, i) => i % FOLDS !== f)]);
+    for (const r of [...pos.filter((_, i) => i % FOLDS === f), ...neg.filter((_, i) => i % FOLDS === f)]) {
       const x = logitOf(m, r.feats);
       heldOut.push({ x, y: r.y });
       if (r.y === 1 && r.rating !== undefined) ratedHeldOut.push({ x, rating: r.rating });
