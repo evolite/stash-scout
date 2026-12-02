@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.0] - 2026-12-02
+
+### Features
+
+- Preference Scorer measures itself on decisions made in the app
+- Preference Scorer reads new faces by your type
+- Best first orders charts and the subscribed feed as a whole
+
 ## [0.22.0] - 2026-12-02
 
 ### Features
