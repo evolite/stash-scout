@@ -8,6 +8,7 @@ export interface PreferenceStatus {
   auc?: number;
   thresholds?: { t: number; precision: number; recall: number }[];
   autoAddMinScore: number | null;
+  sortPages: boolean;
   error?: string;
 }
 
@@ -221,6 +222,12 @@ export const api = {
   preferenceScoring: () => req<PreferenceStatus>(`/api/settings/preference-scoring`),
   setPreferenceScoring: (enabled: boolean) =>
     req<PreferenceStatus>(`/api/settings/preference-scoring`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled }),
+    }),
+  setPreferenceSort: (enabled: boolean) =>
+    req<PreferenceStatus>(`/api/settings/preference-sort`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ enabled }),

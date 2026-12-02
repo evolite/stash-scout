@@ -283,16 +283,29 @@ function renderPreferencePanel(): HTMLElement {
   const label = document.createElement("span");
   label.textContent = "Show preference scores";
   row.append(checkbox, label);
+  const sortRow = document.createElement("label");
+  sortRow.className = "flex items-center gap-2 text-sm";
+  const sortBox = document.createElement("input");
+  sortBox.type = "checkbox";
+  sortBox.disabled = true;
+  const sortLabel = document.createElement("span");
+  sortLabel.textContent = "Best first on each page";
+  sortRow.append(sortBox, sortLabel);
+  const sortHint = document.createElement("p");
+  sortHint.className = "m-0 text-xs text-muted";
+  sortHint.textContent = "Reorders the scenes on each page by score, highest first. Which scenes land on a page still follows the page's own sort.";
   const status = document.createElement("p");
   status.className = "m-0 text-xs text-muted";
   status.textContent = "Loading…";
   const gate = renderAutoAddGate();
-  panel.append(title, hint, row, status, gate.el);
+  panel.append(title, hint, row, sortRow, sortHint, status, gate.el);
 
   let poll: ReturnType<typeof setTimeout> | undefined;
   const show = (st: PreferenceStatus) => {
     checkbox.checked = st.enabled;
     checkbox.disabled = false;
+    sortBox.checked = st.sortPages;
+    sortBox.disabled = !st.enabled;
     status.textContent = preferenceStatusText(st);
     gate.show(st);
     clearTimeout(poll);
@@ -306,6 +319,16 @@ function renderPreferencePanel(): HTMLElement {
     } catch (err) {
       checkbox.checked = !checkbox.checked;
       checkbox.disabled = false;
+      status.textContent = (err as Error).message;
+    }
+  });
+  sortBox.addEventListener("change", async () => {
+    sortBox.disabled = true;
+    try {
+      show(await api.setPreferenceSort(sortBox.checked));
+    } catch (err) {
+      sortBox.checked = !sortBox.checked;
+      sortBox.disabled = false;
       status.textContent = (err as Error).message;
     }
   });

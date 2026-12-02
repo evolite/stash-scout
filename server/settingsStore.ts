@@ -16,6 +16,7 @@ interface StoredSettings {
   favoritesSubscribed?: boolean;
   favoritesAutoAdd?: boolean;
   preferenceScoring?: boolean;
+  preferenceSortPages?: boolean;
   autoAddMinScore?: number | null;
   extraHeaders?: string;
   cfAccessClientId?: string;
@@ -56,6 +57,7 @@ async function persist(cfg: AppConfig): Promise<void> {
     favoritesSubscribed: cfg.favoritesSubscribed,
     favoritesAutoAdd: cfg.favoritesAutoAdd,
     preferenceScoring: cfg.preferenceScoring,
+    preferenceSortPages: cfg.preferenceSortPages,
     autoAddMinScore: cfg.autoAddMinScore ?? null,
     authMode: cfg.authMode,
     authUsername: cfg.authUsername,
@@ -102,6 +104,7 @@ export async function loadInitialConfig(): Promise<AppConfig> {
     favoritesSubscribed: s.favoritesSubscribed ?? true,
     favoritesAutoAdd: s.favoritesAutoAdd ?? (envFallback("FAVORITES_AUTO_ADD") === "true"),
     preferenceScoring: s.preferenceScoring ?? false,
+    preferenceSortPages: s.preferenceSortPages ?? false,
     autoAddMinScore: s.autoAddMinScore ?? null,
     extraHeaders: await readSecret("extraHeaders", s.extraHeaders, undefined),
     authMode: (envFallback("AUTH_MODE_FORCE") === "off" ? "off" : s.authMode) ?? (envFallback("AUTH_MODE") as AppConfig["authMode"] | undefined) ?? "off",

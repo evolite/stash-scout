@@ -12,6 +12,7 @@ export interface AppConfig {
   favoritesSubscribed?: boolean;
   favoritesAutoAdd?: boolean;
   preferenceScoring?: boolean;
+  preferenceSortPages?: boolean;
   /** Auto-add only scenes scoring at least this (50-95); null/undefined = add every match. */
   autoAddMinScore?: number | null;
   extraHeaders?: string;

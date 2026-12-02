@@ -297,6 +297,13 @@ paths:
       requestBody:
         content: { application/json: { schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } } } }
       responses: { "200": { description: New status, content: { application/json: { schema: { $ref: "#/components/schemas/PreferenceStatus" } } } }, "400": { description: enabled must be a boolean } }
+  /api/settings/preference-sort:
+    put:
+      operationId: setPreferenceSort
+      summary: Turn reordering each page of scenes by preference score on or off
+      requestBody:
+        content: { application/json: { schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } } } }
+      responses: { "200": { description: New status, content: { application/json: { schema: { $ref: "#/components/schemas/PreferenceStatus" } } } }, "400": { description: enabled must be a boolean } }
   /api/settings/auto-add-threshold:
     put:
       operationId: setAutoAddThreshold
@@ -386,6 +393,7 @@ components:
         auc: { type: number, description: Held-out accuracy (area under ROC) }
         thresholds: { type: array, items: { type: object, properties: { t: { type: integer }, precision: { type: number }, recall: { type: number } } }, description: Held-out precision and recall per auto-add threshold }
         autoAddMinScore: { type: integer, nullable: true }
+        sortPages: { type: boolean, description: Each page of scenes is reordered by score, highest first }
         error: { type: string }
     AutoAddCandidate:
       type: object

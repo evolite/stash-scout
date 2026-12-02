@@ -279,6 +279,7 @@ export interface PreferenceStatus {
   auc?: number;
   thresholds?: ThresholdRow[];
   autoAddMinScore: number | null;
+  sortPages: boolean;
   error?: string;
 }
 
@@ -370,12 +371,13 @@ export class PreferenceScorer {
   async status(): Promise<PreferenceStatus> {
     const enabled = !!this.cfg.preferenceScoring;
     const autoAddMinScore = this.cfg.autoAddMinScore ?? null;
-    if (!enabled) return { enabled, state: "off", ...this.counts, autoAddMinScore };
-    if (!isWhisparrConfigured(this.cfg)) return { enabled, state: "unavailable", adds: 0, skips: 0, autoAddMinScore, error: "Whisparr is not configured" };
+    const sortPages = !!this.cfg.preferenceSortPages;
+    if (!enabled) return { enabled, state: "off", ...this.counts, autoAddMinScore, sortPages };
+    if (!isWhisparrConfigured(this.cfg)) return { enabled, state: "unavailable", adds: 0, skips: 0, autoAddMinScore, sortPages, error: "Whisparr is not configured" };
     await this.refresh();
-    if (this.error && !this.model) return { enabled, state: "unavailable", ...this.counts, autoAddMinScore, error: this.error };
-    if (!this.model) return { enabled, state: this.training ? "training" : "not-enough-data", ...this.counts, autoAddMinScore };
-    return { enabled, state: "ready", ...this.counts, auc: Math.round(this.model.auc * 100) / 100, thresholds: this.model.thresholds, autoAddMinScore };
+    if (this.error && !this.model) return { enabled, state: "unavailable", ...this.counts, autoAddMinScore, sortPages, error: this.error };
+    if (!this.model) return { enabled, state: this.training ? "training" : "not-enough-data", ...this.counts, autoAddMinScore, sortPages };
+    return { enabled, state: "ready", ...this.counts, auc: Math.round(this.model.auc * 100) / 100, thresholds: this.model.thresholds, autoAddMinScore, sortPages };
   }
 
   /** Why the auto-add gate can't be used right now, or null when it can. */
@@ -399,13 +401,14 @@ export class PreferenceScorer {
     await this.refresh();
     const model = this.model;
     if (!model) return result;
-    return {
-      ...result,
-      scenes: result.scenes.map((s) => {
-        const preference = scoreFeatures(model, sceneFeatures(s));
-        return preference ? { ...s, preference } : s;
-      }),
-    };
+    const scenes = result.scenes.map((s) => {
+      const preference = scoreFeatures(model, sceneFeatures(s));
+      return preference ? { ...s, preference } : s;
+    });
+    if (this.cfg.preferenceSortPages) {
+      scenes.sort((a, b) => (b.preference?.score ?? -1) - (a.preference?.score ?? -1));
+    }
+    return { ...result, scenes };
   }
 }
 
