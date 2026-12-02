@@ -3,6 +3,11 @@ import { capMap } from "./cacheUtil.js";
 
 const FETCH_TIMEOUT_MS = 15_000;
 
+export interface Opinion {
+  rating: number | null;
+  favorite: boolean;
+}
+
 async function gql<T>(url: string, apiKey: string, query: string, variables: unknown, cfg: AppConfig): Promise<T> {
   const headers: Record<string, string> = { ...extraHeaders(cfg), "Content-Type": "application/json", ApiKey: apiKey };
   const res = await fetch(url, {
@@ -100,6 +105,30 @@ export class LocalStashClient {
       }
       if (page * perPage >= data.findScenes.count || data.findScenes.scenes.length === 0) return out;
     }
+  }
+
+  /** Ratings (0-100, null if unrated) and favourites of every performer and studio, by each StashDB id they're linked to. */
+  async getOpinions(): Promise<{ performers: Map<string, Opinion>; studios: Map<string, Opinion> }> {
+    type Row = { rating100: number | null; favorite: boolean; stash_ids: { stash_id: string }[] };
+    const data = await gql<{ findPerformers: { performers: Row[] }; findStudios: { studios: Row[] } }>(
+      this.cfg.localStashUrl!,
+      this.cfg.localStashApiKey!,
+      `query {
+        findPerformers(filter: { per_page: -1 }) { performers { rating100 favorite stash_ids { stash_id } } }
+        findStudios(filter: { per_page: -1 }) { studios { rating100 favorite stash_ids { stash_id } } }
+      }`,
+      {},
+      this.cfg,
+    );
+    const index = (rows: Row[]) => {
+      const out = new Map<string, Opinion>();
+      for (const r of rows) {
+        if (r.rating100 === null && !r.favorite) continue;
+        for (const { stash_id } of r.stash_ids) out.set(stash_id, { rating: r.rating100, favorite: r.favorite });
+      }
+      return out;
+    };
+    return { performers: index(data.findPerformers.performers), studios: index(data.findStudios.studios) };
   }
 
   async testConnection(): Promise<boolean> {

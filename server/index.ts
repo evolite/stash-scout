@@ -23,14 +23,13 @@ import { startAutoAdd } from "./autoAdd.js";
 import { healthRouter } from "./health.js";
 import { migrateLegacySkips } from "./skips.js";
 import { PreferenceScorer } from "./preferenceScorer.js";
-import { TagCategories } from "./tagCategories.js";
 
 const cfg = await loadInitialConfig();
 
 const stashdb = new StashDBClient(cfg);
 const localStash = new LocalStashClient(cfg);
 const whisparr = new WhisparrClient(cfg);
-const scorer = new PreferenceScorer(cfg, whisparr, localStash, new TagCategories(cfg, stashdb));
+const scorer = new PreferenceScorer(cfg, whisparr, localStash);
 
 const app = express();
 app.disable("x-powered-by");

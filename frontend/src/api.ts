@@ -7,6 +7,7 @@ export interface PreferenceStatus {
   skips: number;
   removed: number;
   rated: number;
+  opinions: { performers: number; studios: number };
   auc?: number;
   ratingCorrelation?: number;
   thresholds?: { t: number; precision: number; recall: number }[];

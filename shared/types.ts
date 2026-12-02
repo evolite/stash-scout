@@ -12,23 +12,19 @@ export interface Scene {
   preference?: ScenePreference;
 }
 
-export type ScoreFactorKind = "studio" | "performer" | "tag";
+export type ScoreFactorKind = "studio" | "performer";
 
 export interface ScoreFactor {
   kind: ScoreFactorKind;
   name: string;
-  /** This factor's share of (score - baseline); all the shares add up to it. */
+  /** This studio's or performer's share of (score - baseline); all the shares add up to it. */
   points: number;
-  /** The user's decisions on scenes with this factor. */
+  /** The user's decisions on scenes with this studio or performer. */
   adds: number;
   skips: number;
-}
-
-export interface ScoreGroup {
-  name: string;
-  points: number;
-  /** The studio, performers or tags in this group, biggest effect first. */
-  factors: ScoreFactor[];
+  /** The user's 0-100 rating in local Stash. */
+  rating?: number;
+  favorite?: boolean;
 }
 
 export interface ScenePreference {
@@ -38,9 +34,9 @@ export interface ScenePreference {
   baseline: number;
   /** All the decisions the model learned from, to read each factor's adds and skips against. */
   overall: { adds: number; skips: number };
-  /** Studio, performers and each StashDB tag category, biggest effect first; their points add up to score - baseline. */
-  groups: ScoreGroup[];
-  /** Factors on the scene the model has no history for, so they don't count. */
+  /** The studio and performers the model has an opinion on, biggest effect first. */
+  factors: ScoreFactor[];
+  /** The studio or performers with no history, rating or favourite yet, so they don't count. */
   unknown: { kind: ScoreFactorKind; name: string }[];
 }
 
