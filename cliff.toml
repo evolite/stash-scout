@@ -29,6 +29,11 @@ split_commits = false
 commit_parsers = [
   # Infra scopes never belong in user-facing notes, whatever the type prefix (e.g. "fix(ci): ...")
   { message = "^[a-z]+\\((ci|build|deps|release)\\)", skip = true },
+  # Steps replaced before they were released (v0.22.0), so the notes describe what shipped
+  { message = "^feat: Preference Scorer weighs tags by StashDB category", skip = true },
+  { message = "^feat: Preference Scorer ignores sex acts and finishers", skip = true },
+  { message = "^feat: compact score breakdown", skip = true },
+  { message = "^feat: show the 20 clearest exclude-tag suggestions", skip = true },
   { message = "^feat", group = "Features" },
   { message = "^fix", group = "Bug Fixes" },
   { message = "^perf", skip = true },
