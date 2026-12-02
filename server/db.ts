@@ -26,32 +26,24 @@ const SCHEMA = `
     name TEXT PRIMARY KEY,
     dismissed_at TEXT NOT NULL
   );
-  -- Legacy: skips now live in Whisparr. Rows left here are still being migrated (see skipMigration.ts).
+  -- Skips waiting for Whisparr: scenes it doesn't know yet (and skips from before they lived in
+  -- Whisparr). Moved into Whisparr on the next start (see skips.ts); the scout-skip tag is the source of truth.
   CREATE TABLE IF NOT EXISTS ignored_scenes (
     id TEXT PRIMARY KEY,
     ignored_at TEXT NOT NULL
   );
-  -- Rollback copy of every skip moved to Whisparr.
-  CREATE TABLE IF NOT EXISTS ignored_scenes_migrated (
-    id TEXT PRIMARY KEY,
-    ignored_at TEXT NOT NULL,
-    migrated_at TEXT NOT NULL
-  );
-  -- What undo needs; Whisparr (the scout-skip tag) is the source of truth for what is skipped.
-  CREATE TABLE IF NOT EXISTS skip_log (
-    stash_id TEXT PRIMARY KEY,
-    movie_id INTEGER NOT NULL,
-    created INTEGER NOT NULL,
-    skipped_at TEXT NOT NULL
-  );
-  -- Every add, skip, removal and undo made in the app, with the score shown at that moment, to measure the scorer on real decisions.
+  -- Every add, skip, removal and undo made in the app, with the score shown at that moment, to measure
+  -- the scorer on real decisions. A skip also keeps what it changed in Whisparr, for undo:
+  -- created = the skip created the entry, was_monitored = it was monitored before (NULL = not known).
   CREATE TABLE IF NOT EXISTS decision_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     stash_id TEXT NOT NULL,
     decision TEXT NOT NULL,
     at TEXT NOT NULL,
     score INTEGER,
-    model TEXT
+    model TEXT,
+    created INTEGER,
+    was_monitored INTEGER
   );
   CREATE INDEX IF NOT EXISTS decision_log_stash ON decision_log (stash_id, at);
   -- What performers look like on StashDB, for the Preference Scorer; data is NULL for performers StashDB doesn't know.
@@ -132,8 +124,52 @@ export function openDb(dataDir: string): DatabaseSync {
   } catch {
     /* ignore */
   }
+  for (const col of ["created INTEGER", "was_monitored INTEGER"]) {
+    try {
+      db.exec(`ALTER TABLE decision_log ADD COLUMN ${col}`);
+    } catch {
+      /* already there */
+    }
+  }
   migrateFromJson(db, dataDir);
+  migrateSkipTables(db);
   return db;
+}
+
+const tableExists = (db: DatabaseSync, name: string) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
+
+/**
+ * Skips used to be recorded in skip_log (what undo needs, for every skip still in effect) and
+ * ignored_scenes_migrated (a rollback copy of skips moved into Whisparr, whose dates skip_log already
+ * kept). The decision log holds this now: each skip_log row becomes a skip row with its original date,
+ * and the old tables go. Parked skips get a row too, so undo finds every skip in one place. A skip
+ * already in the decision log (logged within a minute of it) is filled in, not doubled.
+ */
+function migrateSkipTables(db: DatabaseSync): void {
+  const skips: { id: string; at: string; created: number | null }[] = [];
+  if (tableExists(db, "skip_log")) {
+    skips.push(...(db.prepare("SELECT stash_id AS id, skipped_at AS at, created FROM skip_log").all() as typeof skips));
+  }
+  skips.push(...(db.prepare("SELECT id, ignored_at AS at, NULL AS created FROM ignored_scenes").all() as typeof skips));
+  if (skips.length === 0 && !tableExists(db, "skip_log") && !tableExists(db, "ignored_scenes_migrated")) return;
+
+  const near = db.prepare("SELECT id, created FROM decision_log WHERE stash_id = ? AND decision = 'skip' AND abs(julianday(at) - julianday(?)) < 1.0 / 1440 ORDER BY id DESC LIMIT 1");
+  const fill = db.prepare("UPDATE decision_log SET created = coalesce(created, ?) WHERE id = ?");
+  const insert = db.prepare("INSERT INTO decision_log (stash_id, decision, at, created) VALUES (?, 'skip', ?, ?)");
+  db.exec("BEGIN");
+  try {
+    for (const s of skips) {
+      const row = near.get(s.id, s.at) as { id: number } | undefined;
+      if (row) fill.run(s.created, row.id);
+      else insert.run(s.id, s.at, s.created);
+    }
+    db.exec("DROP TABLE IF EXISTS skip_log");
+    db.exec("DROP TABLE IF EXISTS ignored_scenes_migrated");
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
 }
 
 export const db = openDb(REAL_DATA_DIR);

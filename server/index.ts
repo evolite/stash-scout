@@ -21,7 +21,7 @@ import { authRouter } from "./routes/auth.js";
 import { requireAuth } from "./auth.js";
 import { startAutoAdd } from "./autoAdd.js";
 import { healthRouter } from "./health.js";
-import { migrateLegacySkips, skipDates } from "./skips.js";
+import { migrateLegacySkips } from "./skips.js";
 import { PreferenceScorer } from "./preferenceScorer.js";
 import { decisionDates, loggedScores } from "./decisionLog.js";
 import { PerformerTypes } from "./performerAttributes.js";
@@ -32,7 +32,7 @@ const stashdb = new StashDBClient(cfg);
 const localStash = new LocalStashClient(cfg);
 const whisparr = new WhisparrClient(cfg);
 const performerTypes = new PerformerTypes(db, (ids) => stashdb.getPerformerAttributes(ids));
-const scorer = new PreferenceScorer(cfg, whisparr, localStash, () => ({ skipDates: skipDates(db), decisionDates: decisionDates(db), scores: loggedScores(db) }), performerTypes);
+const scorer = new PreferenceScorer(cfg, whisparr, localStash, () => ({ decisionDates: decisionDates(db), scores: loggedScores(db) }), performerTypes);
 
 const app = express();
 app.disable("x-powered-by");

@@ -670,15 +670,13 @@ function scoreFeatures(model: TrainedModel, features: Feature[]): ScenePreferenc
 
 /** When decisions were made, which the scorer reads from the app's own records. */
 export interface DecisionHistory {
-  /** Skips by StashDB id, including ones made before the decision log existed. */
-  skipDates: Map<string, string>;
   /** Each scene's current decision made in the app, by StashDB id. */
   decisionDates: Map<string, string>;
   /** Scores shown when recent decisions were made. */
   scores: LoggedScore[];
 }
 
-const NO_HISTORY: DecisionHistory = { skipDates: new Map(), decisionDates: new Map(), scores: [] };
+const NO_HISTORY: DecisionHistory = { decisionDates: new Map(), scores: [] };
 
 /** One training example per decision in Whisparr, and a signature that changes whenever any of them does. */
 function decisionRows(
@@ -699,19 +697,12 @@ function decisionRows(
     if (id) labels.set(id, y);
     const rating = y === 1 && id ? local.sceneRatings.get(id) : undefined;
     const logged = id ? history.decisionDates.get(id) : undefined;
-    const at = decidedAt(m, id, y, logged, history);
+    const at = logged ?? m.added;
     const feats = movieFeatures(m, local.opinions).map(({ k, g, r, favorite, t }) => ({ k, g, r, favorite, t }));
     rows.push({ feats, y, rating, at, inApp: logged !== undefined, released: m.releaseDate });
     signature.push(`${m.id}:${y}:${rating ?? ""}:${logged ?? ""}`);
   }
   return { rows, signature: signature.join(","), removed, labels };
-}
-
-/** When a decision was made: the app's log first, then the skip's own date, then when Whisparr got the scene. */
-function decidedAt(m: WhisparrScene, id: string | undefined, y: 0 | 1, logged: string | undefined, history: DecisionHistory): string | undefined {
-  if (logged) return logged;
-  const skipped = y === 0 && id ? history.skipDates.get(id) : undefined;
-  return skipped ?? m.added;
 }
 
 /** The decisions the scorer would train on right now, for `scripts/scorer-eval.ts`. */
@@ -780,7 +771,7 @@ export class PreferenceScorer {
     private readonly cfg: AppConfig,
     private readonly whisparr: WhisparrClient,
     private readonly localStash: LocalStashClient,
-    /** When decisions were made and what they scored (Whisparr's own date is the migration's for migrated skips). */
+    /** When decisions were made in the app and what they scored (Whisparr only knows when each entry was created). */
     private readonly history: () => DecisionHistory = () => NO_HISTORY,
     /** Performers' looks from StashDB, cached in the app's database. */
     private readonly types?: PerformerTypes,

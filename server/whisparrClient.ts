@@ -18,6 +18,14 @@ export interface WhisparrScene {
   genres?: string[];
 }
 
+/** What a skip changed in Whisparr. */
+export interface SkipUndo {
+  /** The skip created the entry, so undo deletes it. */
+  created: boolean;
+  /** The entry was monitored before the skip unmonitored it. */
+  wasMonitored: boolean;
+}
+
 export class WhisparrError extends Error {
   constructor(message: string, readonly status: number, readonly body: string) {
     super(message);
@@ -241,28 +249,33 @@ export class WhisparrClient {
    * Records a skip in Whisparr: a new unmonitored, never-searched entry with the skip tag,
    * or the tag added to an entry that already exists. `created` tells undo which one to reverse.
    */
-  async skipScene(stashId: string): Promise<{ movieId: number; created: boolean }> {
+  /** Skips a scene and says what it changed, which is all undo needs to put it back. */
+  async skipScene(stashId: string): Promise<SkipUndo> {
     const tag = await this.ensureTagId(SKIP_TAG_LABEL);
     const existing = await this.getSceneByStashId(stashId);
     if (existing) {
       const tags = existing.tags ?? [];
       if (!tags.includes(tag) || existing.monitored) await this.updateMovie({ ...existing, monitored: false, tags: [...new Set([...tags, tag])] });
-      return { movieId: existing.id, created: false };
+      return { created: false, wasMonitored: existing.monitored };
     }
-    const movie = await this.createMovie(stashId, { monitored: false, search: false, tags: [tag] });
-    return { movieId: movie.id, created: true };
+    await this.createMovie(stashId, { monitored: false, search: false, tags: [tag] });
+    return { created: true, wasMonitored: false };
   }
 
-  /** Reverses skipScene. Returns false if the entry is gone or no longer skipped. */
-  async unskipScene(movieId: number, created: boolean): Promise<boolean> {
-    const movie = (await this.getMovieIndex()).byId.get(movieId);
+  /**
+   * Undoes a skip: deletes the entry the skip created, or takes the tag off an entry that already
+   * existed and puts its monitoring back. What isn't known (skips from before this was recorded) is
+   * left alone, so an entry is never deleted on a guess. False if the scene isn't skipped any more.
+   */
+  async unskipScene(stashId: string, undo: Partial<SkipUndo>): Promise<boolean> {
+    const movie = await this.getSceneByStashId(stashId);
     if (!movie || !(await this.isSkipped(movie))) return false;
-    if (created && !movie.hasFile) {
-      await this.request(`/movie/${movieId}?deleteFiles=false&addImportExclusion=false`, { method: "DELETE" });
-      await this.dropMovie(movieId);
+    if (undo.created === true && !movie.hasFile) {
+      await this.request(`/movie/${movie.id}?deleteFiles=false&addImportExclusion=false`, { method: "DELETE" });
+      await this.dropMovie(movie.id);
     } else {
       const tag = await this.findSkipTagId();
-      await this.updateMovie({ ...movie, tags: (movie.tags ?? []).filter((t) => t !== tag) });
+      await this.updateMovie({ ...movie, monitored: undo.wasMonitored ?? movie.monitored, tags: (movie.tags ?? []).filter((t) => t !== tag) });
     }
     return true;
   }

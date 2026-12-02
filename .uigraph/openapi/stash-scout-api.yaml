@@ -245,11 +245,11 @@ paths:
       summary: Skip a scene so it stops appearing; stored in Whisparr as an unmonitored entry tagged scout-skip
       requestBody:
         content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: string }, score: { type: integer, minimum: 0, maximum: 100, description: Preference score the card showed; kept in the decision log } } } } }
-      responses: { "204": { description: Ignored }, "400": { description: Whisparr not configured }, "502": { description: Whisparr request failed } }
+      responses: { "204": { description: Ignored }, "400": { description: Whisparr not configured, or no scene id }, "502": { description: Whisparr request failed } }
   /api/ignored-scenes/latest:
     delete:
       operationId: undoLastSkip
-      summary: Undo the most recent skip (deletes the Whisparr entry it created, or removes the tag)
+      summary: Undo the most recent skip (deletes the Whisparr entry it created, or removes the tag and restores monitoring)
       responses: { "200": { description: "StashDB id of the restored scene, or null", content: { application/json: { schema: { type: object, properties: { id: { type: string, nullable: true } } } } } }, "502": { description: Whisparr request failed } }
   /api/global-exclude-tags:
     get:

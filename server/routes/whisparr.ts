@@ -13,7 +13,6 @@ export function whisparrRouter(cfg: AppConfig, whisparr: WhisparrClient, modelId
     if (!isWhisparrConfigured(cfg)) return void res.status(400).json({ error: "Whisparr not configured" });
     try {
       const movie = await whisparr.addScene(req.params.stashId);
-      db.prepare("DELETE FROM skip_log WHERE stash_id = ?").run(req.params.stashId);
       logDecision(db, { stashId: req.params.stashId, decision: "add", score: req.body?.score, model: modelId() });
       res.json(movie);
     } catch (err) {

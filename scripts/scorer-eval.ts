@@ -12,7 +12,6 @@ import { collectRows, train, type Example, type TrainOptions } from "../server/p
 import { StashDBClient } from "../server/stashdbClient.js";
 import { PerformerTypes } from "../server/performerAttributes.js";
 import { db } from "../server/db.js";
-import { skipDates } from "../server/skips.js";
 import { decisionDates, loggedScores } from "../server/decisionLog.js";
 
 const cfg = await loadInitialConfig();
@@ -26,7 +25,7 @@ const stashdb = new StashDBClient(cfg);
 const types = new PerformerTypes(db, (ids) => stashdb.getPerformerAttributes(ids));
 await types.fill((await whisparr.getMovies()).flatMap((m) => m.performerForeignIds ?? []), 1000);
 
-const history = { skipDates: skipDates(db), decisionDates: decisionDates(db), scores: loggedScores(db) };
+const history = { decisionDates: decisionDates(db), scores: loggedScores(db) };
 const rows = await collectRows(whisparr, new LocalStashClient(cfg), history, types.cached());
 
 // "New faces": no performer with 3+ decisions, a rating or a favourite.
