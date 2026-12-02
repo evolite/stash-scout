@@ -157,9 +157,10 @@ function ranks(values: number[]): number[] {
 function ratingWeights(rows: Example[]): number[] {
   const rated = rows.flatMap((r, i) => (r.y === 1 && r.rating !== undefined ? [i] : []));
   const w = rows.map(() => 1);
-  if (rated.length < 2) return w;
-  const rk = ranks(rated.map((i) => rows[i].rating!));
-  rated.forEach((i, j) => (w[i] = 0.5 + (rk[j] - 1) / (rated.length - 1)));
+  if (rated.length >= 2) {
+    const rk = ranks(rated.map((i) => rows[i].rating!));
+    rated.forEach((i, j) => (w[i] = 0.5 + (rk[j] - 1) / (rated.length - 1)));
+  }
   return w;
 }
 
