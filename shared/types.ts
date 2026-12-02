@@ -9,7 +9,32 @@ export interface Scene {
   performers: { performer: { id: string; name: string; gender: string | null }; as: string | null }[];
   sourceLabel?: string;
   /** 0-100: how likely this scene is to be added rather than skipped (Preference Scorer). */
-  preference?: { score: number; reasons: string[] };
+  preference?: ScenePreference;
+}
+
+export type ScoreFactorKind = "studio" | "performer" | "tag";
+
+export interface ScoreFactor {
+  kind: ScoreFactorKind;
+  name: string;
+  /** This factor's share of (score - baseline); all the shares add up to it. */
+  points: number;
+  /** The user's decisions on scenes with this factor. */
+  adds: number;
+  skips: number;
+}
+
+export interface ScenePreference {
+  score: number;
+  reasons: string[];
+  /** Score of a scene the model knows nothing specific about. */
+  baseline: number;
+  /** All the decisions the model learned from, to read each factor's adds and skips against. */
+  overall: { adds: number; skips: number };
+  /** Every factor the model knows, biggest effect first. */
+  factors: ScoreFactor[];
+  /** Factors on the scene the model has no history for, so they don't count. */
+  unknown: { kind: ScoreFactorKind; name: string }[];
 }
 
 export interface StashImage {

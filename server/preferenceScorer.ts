@@ -6,7 +6,7 @@ import type { AppConfig } from "./config.js";
 import { isLocalStashConfigured, isWhisparrConfigured } from "./config.js";
 import type { LocalStashClient } from "./localStashClient.js";
 import { AUTO_TAG_LABEL, SKIP_TAG_LABEL, type WhisparrClient, type WhisparrScene } from "./whisparrClient.js";
-import type { Scene } from "../shared/types.js";
+import type { Scene, ScenePreference, ScoreFactorKind } from "../shared/types.js";
 
 /**
  * Predicts how likely a scene is to be added rather than skipped, as a 0-100 score.
@@ -267,6 +267,8 @@ export interface TrainedModel {
   adds: number;
   skips: number;
   thresholds: ThresholdRow[];
+  /** Adds and skips per feature, for explaining a score. */
+  evidence: Map<string, [adds: number, skips: number]>;
   /** Held-out rank correlation of score with rating, among rated adds; absent with too few. */
   ratingCorrelation?: number;
 }
@@ -308,8 +310,19 @@ export function train(rows: Example[]): TrainedModel | null {
     }
   }
   const platt = fitPlatt(heldOut);
+  const lr = trainLr(rows);
+  const evidence = new Map<string, [number, number]>();
+  for (const r of rows) {
+    for (const k of new Set(r.keys)) {
+      if (!lr.w.has(k)) continue;
+      const e = evidence.get(k) ?? [0, 0];
+      e[r.y === 1 ? 0 : 1]++;
+      evidence.set(k, e);
+    }
+  }
   return {
-    lr: trainLr(rows),
+    lr,
+    evidence,
     platt,
     auc: auc(heldOut.map((p) => ({ s: p.x, y: p.y }))),
     adds: adds.length,
@@ -322,14 +335,55 @@ export function train(rows: Example[]): TrainedModel | null {
   };
 }
 
-export function scoreFeatures(model: TrainedModel, features: Feature[]): { score: number; reasons: string[] } | null {
+const KIND: Record<string, ScoreFactorKind> = { s: "studio", p: "performer", t: "tag" };
+const SHAPLEY_PERMUTATIONS = 200;
+
+/**
+ * Splits (score - baseline) between the features so the shares add up: each feature's average
+ * effect when added in a random order (sampled Shapley values, seeded so a score always explains
+ * the same way). Taking one feature out at a time understates every one of them when many agree.
+ */
+function shapley(keys: string[], weight: (k: string) => number, prob: (sum: number, n: number) => number): number[] {
+  const out = new Array<number>(keys.length).fill(0);
+  const rand = rng(SEED);
+  const order = keys.map((_, i) => i);
+  let perm = order;
+  for (let s = 0; s < SHAPLEY_PERMUTATIONS; s++) {
+    // Each random order is followed by its reverse, which cancels much of the sampling noise.
+    perm = s % 2 === 0 ? shuffle(order, rand) : [...perm].reverse();
+    let sum = 0;
+    let prev = prob(0, 0);
+    perm.forEach((i, n) => {
+      sum += weight(keys[i]);
+      const next = prob(sum, n + 1);
+      out[i] += next - prev;
+      prev = next;
+    });
+  }
+  return out.map((v) => v / SHAPLEY_PERMUTATIONS);
+}
+
+export function scoreFeatures(model: TrainedModel, features: Feature[]): ScenePreference | null {
   const byKey = new Map(features.map((f) => [f.k, f]));
   const keys = known(model.lr, [...byKey.keys()]);
   if (keys.length === 0) return null;
-  const p = sigmoid(model.platt.a * rawLogit(model.lr, keys) + model.platt.c);
+  const prob = (ks: string[]) => sigmoid(model.platt.a * (ks.length ? rawLogit(model.lr, ks) : model.lr.b) + model.platt.c);
+  const p = prob(keys);
   const score = Math.round(100 * p);
   // Explain what moved the score away from where a scene with no signal would land (not from 50).
-  const baseline = sigmoid(model.platt.a * model.lr.b + model.platt.c);
+  const baseline = prob([]);
+  const shares = shapley(
+    keys,
+    (k) => model.lr.w.get(k)!,
+    (sum, n) => sigmoid(model.platt.a * (model.lr.b + (n ? sum / Math.sqrt(n) : 0)) + model.platt.c),
+  );
+  const factors = keys
+    .map((k, i) => {
+      const [adds, skips] = model.evidence?.get(k) ?? [0, 0];
+      return { kind: KIND[k[0]], name: byKey.get(k)!.n, points: Math.round(100 * shares[i]), adds, skips };
+    })
+    .sort((a, b) => Math.abs(b.points) - Math.abs(a.points));
+  const unknown = [...byKey.values()].filter((f) => !model.lr.w.has(f.k)).map((f) => ({ kind: KIND[f.k[0]], name: f.n }));
   const sign = p >= baseline ? 1 : -1;
   const reasons = keys
     .map((k) => ({ k, w: model.lr.w.get(k)! * sign }))
@@ -337,7 +391,7 @@ export function scoreFeatures(model: TrainedModel, features: Feature[]): { score
     .sort((a, b) => b.w - a.w)
     .slice(0, MAX_REASONS)
     .map((r) => byKey.get(r.k)!.n);
-  return { score, reasons };
+  return { score, reasons, baseline: Math.round(100 * baseline), overall: { adds: model.adds, skips: model.skips }, factors, unknown };
 }
 
 export interface PreferenceStatus {
@@ -495,7 +549,7 @@ export class PreferenceScorer {
   }
 
   /** Score for one scene with the current model; null without a model or known features. */
-  async score(scene: Pick<Scene, "studio" | "performers" | "tags">): Promise<{ score: number; reasons: string[] } | null> {
+  async score(scene: Pick<Scene, "studio" | "performers" | "tags">): Promise<ScenePreference | null> {
     await this.refresh();
     return this.model ? scoreFeatures(this.model, sceneFeatures(scene)) : null;
   }
@@ -536,6 +590,12 @@ function demo(): void {
   assert.deepEqual(liked.reasons, ["liked"]);
   assert.deepEqual(disliked.reasons, ["disliked"]);
   assert.equal(scoreFeatures(model, f("t:never-seen")), null);
+  const mixed = scoreFeatures(model, f("t:liked", "t:disliked", "t:never-seen"))!;
+  assert.deepEqual(mixed.factors.map((x) => [x.name, Math.sign(x.points)]).sort(), [["disliked", -1], ["liked", 1]], "the breakdown shows what pulled each way");
+  const total = mixed.factors.reduce((a, x) => a + x.points, 0);
+  assert.ok(Math.abs(mixed.baseline + total - mixed.score) <= mixed.factors.length, `shares add up to the score: ${mixed.baseline} + ${total} vs ${mixed.score}`);
+  assert.deepEqual(mixed.unknown, [{ kind: "tag", name: "never-seen" }]);
+  assert.deepEqual(mixed.factors.find((x) => x.name === "liked")!.adds, 60, "evidence counts the adds behind a factor");
   assert.ok(model.auc > 0.7, `noisy but learnable data should give a high AUC, got ${model.auc}`);
   assert.deepEqual(train(rows)!.lr.w, model.lr.w, "training is deterministic");
   assert.equal(train(rows.slice(0, 30)), null, "too few examples gives no model");
