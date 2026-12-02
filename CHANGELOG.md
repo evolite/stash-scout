@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.0] - 2026-12-02
+
+### Bug Fixes
+
+- Handle empty Whisparr responses and park skips Whisparr can't add yet
+
+### Features
+
+- Store skips in Whisparr as unmonitored scout-skip entries
+- Preference Scorer, a 0-100 add-vs-skip score on scene cards
+- Auto-add only takes scenes above a preference score threshold
+- Option to order each page by preference score
+- Preference Scorer learns from local Stash ratings and removed scenes
+
 ## [0.20.1] - 2026-11-25
 
 ### Bug Fixes
