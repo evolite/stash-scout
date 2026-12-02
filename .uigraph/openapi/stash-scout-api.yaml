@@ -430,6 +430,7 @@ components:
         opinions: { type: object, properties: { performers: { type: integer }, studios: { type: integer } }, description: Performers and studios rated or favourited in local Stash }
         auc: { type: number, description: Held-out accuracy (area under ROC) }
         ratingCorrelation: { type: number, description: Held-out rank correlation of score with local Stash rating among rated adds }
+        recentAuc: { type: number, description: AUC on the newest 20% of decisions of a model trained only on the older ones }
         thresholds: { type: array, items: { type: object, properties: { t: { type: integer }, precision: { type: number }, recall: { type: number } } }, description: Held-out precision and recall per auto-add threshold }
         autoAddMinScore: { type: integer, nullable: true }
         sortPages: { type: boolean, description: Each page of scenes is reordered by score, highest first }

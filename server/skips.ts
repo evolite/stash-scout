@@ -25,6 +25,17 @@ export async function skipScene(db: DatabaseSync, whisparr: WhisparrClient, stas
   ).run(stashId, movieId, created ? 1 : 0, at);
 }
 
+/**
+ * When each skip was made, by StashDB id. Whisparr only knows when its entry was created, which for
+ * migrated skips is the day of the migration; skip_log and the migration's rollback copy keep the real date.
+ */
+export function skipDates(db: DatabaseSync): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const r of db.prepare("SELECT id, ignored_at FROM ignored_scenes_migrated").all() as { id: string; ignored_at: string }[]) out.set(r.id, r.ignored_at);
+  for (const r of db.prepare("SELECT stash_id, skipped_at FROM skip_log").all() as { stash_id: string; skipped_at: string }[]) out.set(r.stash_id, r.skipped_at);
+  return out;
+}
+
 /** Undoes the most recent skip that is still in effect. Returns its StashDB id, or null. */
 export async function undoLatestSkip(db: DatabaseSync, whisparr: WhisparrClient): Promise<string | null> {
   const parked = db.prepare("SELECT id, ignored_at FROM ignored_scenes ORDER BY ignored_at DESC LIMIT 1").get() as

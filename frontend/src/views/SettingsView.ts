@@ -143,7 +143,8 @@ function preferenceStatusText(st: PreferenceStatus): string {
       const skips = st.removed > 0 ? `${st.skips} skips (${st.removed} removed later)` : `${st.skips} skips`;
       const tracks = st.ratingCorrelation !== undefined ? ` · follows your ratings ${st.ratingCorrelation.toFixed(2)}` : "";
       const ops = st.opinions.performers + st.opinions.studios > 0 ? `, plus your ratings of ${st.opinions.performers} performers and ${st.opinions.studios} studios` : "";
-      return `Learned from ${adds} and ${skips}${ops} · accuracy (AUC) ${st.auc?.toFixed(2)}${tracks}`;
+      const recent = st.recentAuc !== undefined ? ` · on your newest decisions ${st.recentAuc.toFixed(2)}` : "";
+      return `Learned from ${adds} and ${skips}${ops} · accuracy (AUC) ${st.auc?.toFixed(2)}${recent}${tracks}`;
     }
     case "not-enough-data":
       return `Needs at least 20 adds and 20 skips (has ${st.adds} and ${st.skips}).`;

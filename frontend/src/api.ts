@@ -10,6 +10,7 @@ export interface PreferenceStatus {
   opinions: { performers: number; studios: number };
   auc?: number;
   ratingCorrelation?: number;
+  recentAuc?: number;
   thresholds?: { t: number; precision: number; recall: number }[];
   autoAddMinScore: number | null;
   sortPages: boolean;

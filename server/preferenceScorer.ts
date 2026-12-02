@@ -42,6 +42,8 @@ interface Example {
   y: 0 | 1;
   /** Local Stash rating (0-100) of a kept scene; adds only. */
   rating?: number;
+  /** When the decision was made (ISO date), for testing on the newest decisions. */
+  at?: string;
 }
 
 /** Ratings and favourites by StashDB id, ratings already ranked against the user's others. */
@@ -375,9 +377,30 @@ export interface TrainedModel extends Level2 {
   evidence: Map<string, [adds: number, skips: number]>;
   /** Held-out rank correlation of score with rating, among rated adds; absent with too few. */
   ratingCorrelation?: number;
+  /** AUC on the newest decisions of a model trained only on the older ones; absent with too few dated decisions. */
+  recentAuc?: number;
 }
 
 const MIN_RATED_FOR_CORRELATION = 20;
+/** Share of the dated decisions, newest first, held back to test the model trained on the rest. */
+const RECENT_SHARE = 0.2;
+const MIN_RECENT_PER_LABEL = 10;
+
+/**
+ * How well a model trained on older decisions predicts the newest ones: what the feed and auto-add
+ * actually rely on. Unlike shuffled folds it can't learn from decisions made after the ones it's scored on.
+ */
+export function recentAuc(rows: Example[]): number | undefined {
+  const dated = rows.filter((r) => r.at).sort((a, b) => a.at!.localeCompare(b.at!));
+  const cut = Math.floor(dated.length * (1 - RECENT_SHARE));
+  const older = dated.slice(0, cut);
+  const newer = dated.slice(cut);
+  const count = (rs: Example[], y: 0 | 1) => rs.filter((r) => r.y === y).length;
+  if (count(newer, 1) < MIN_RECENT_PER_LABEL || count(newer, 0) < MIN_RECENT_PER_LABEL) return undefined;
+  if (count(older, 1) < MIN_PER_LABEL || count(older, 0) < MIN_PER_LABEL) return undefined;
+  const m = fitLevels(older);
+  return auc(newer.map((r) => ({ s: logitOf(m, r.feats), y: r.y })));
+}
 
 export const GATE_MIN_AUC = 0.75;
 
@@ -436,6 +459,7 @@ export function train(rows: Example[]): TrainedModel | null {
       ratedHeldOut.length >= MIN_RATED_FOR_CORRELATION
         ? spearman(ratedHeldOut.map((p) => p.x), ratedHeldOut.map((p) => p.rating))
         : undefined,
+    recentAuc: recentAuc(rows),
   };
 }
 
@@ -521,6 +545,8 @@ export interface PreferenceStatus {
   opinions: { performers: number; studios: number };
   auc?: number;
   ratingCorrelation?: number;
+  /** AUC on the newest 20% of decisions, trained only on the older ones. */
+  recentAuc?: number;
   thresholds?: ThresholdRow[];
   autoAddMinScore: number | null;
   sortPages: boolean;
@@ -545,6 +571,8 @@ export class PreferenceScorer {
     private readonly cfg: AppConfig,
     private readonly whisparr: WhisparrClient,
     private readonly localStash: LocalStashClient,
+    /** When each skip was made, by StashDB id (Whisparr's own date is the migration's for migrated skips). */
+    private readonly skipDates: () => Map<string, string> = () => new Map(),
   ) {}
 
   /** What the scorer needs and doesn't have: it learns from decisions in Whisparr and opinions in local Stash. */
@@ -597,6 +625,7 @@ export class PreferenceScorer {
         this.currentLocal(),
       ]);
       this.opinions = local.opinions;
+      const skipped = this.skipDates();
       const ratings = local.sceneRatings;
       const rows: Example[] = [];
       const signature: string[] = [`opinions:${local.version}`];
@@ -607,7 +636,8 @@ export class PreferenceScorer {
         if (y === 0 && isRemovedAdd(m, skipTag, autoTag)) removed++;
         const id = m.stashId ?? m.foreignId;
         const rating = y === 1 && id ? ratings.get(id) : undefined;
-        rows.push({ feats: movieFeatures(m, local.opinions).map(({ k, g, r, favorite }) => ({ k, g, r, favorite })), y, rating });
+        const at = (y === 0 && id ? skipped.get(id) : undefined) ?? m.added;
+        rows.push({ feats: movieFeatures(m, local.opinions).map(({ k, g, r, favorite }) => ({ k, g, r, favorite })), y, rating, at });
         signature.push(`${m.id}:${y}:${rating ?? ""}`);
       }
       this.error = undefined;
@@ -680,7 +710,7 @@ export class PreferenceScorer {
     await this.refresh();
     if (this.error && !this.model) return { enabled, state: "unavailable", ...this.counts, autoAddMinScore, sortPages, error: this.error };
     if (!this.model) return { enabled, state: this.training ? "training" : "not-enough-data", ...this.counts, autoAddMinScore, sortPages };
-    return { enabled, state: "ready", ...this.counts, auc: Math.round(this.model.auc * 100) / 100, ratingCorrelation: round2(this.model.ratingCorrelation), thresholds: this.model.thresholds, autoAddMinScore, sortPages };
+    return { enabled, state: "ready", ...this.counts, auc: Math.round(this.model.auc * 100) / 100, ratingCorrelation: round2(this.model.ratingCorrelation), recentAuc: round2(this.model.recentAuc), thresholds: this.model.thresholds, autoAddMinScore, sortPages };
   }
 
   /** Why the auto-add gate can't be used right now, or null when it can. */
@@ -816,6 +846,14 @@ function demo(): void {
   assert.equal(model.ratingCorrelation, undefined, "no ratings, no correlation");
   assert.equal(spearman([1, 2, 3], [10, 20, 30]), 1);
   assert.equal(spearman([1, 2, 3], [30, 20, 10]), -1);
+
+  // The newest decisions are scored by a model that only saw the older ones.
+  const day = (i: number) => new Date(Date.UTC(2026, 0, 1) + i * 86_400_000).toISOString();
+  const dated = rows.map((r, i) => ({ ...r, at: day(i) }));
+  assert.ok((recentAuc(dated) ?? 0) > 0.7, `the same taste over time predicts the newest decisions, got ${recentAuc(dated)}`);
+  const changed = dated.map((r, i) => (i >= dated.length * 0.8 && !r.feats.some((f) => f.k === "s:common") ? { ...r, y: (1 - r.y) as 0 | 1 } : r));
+  assert.ok((recentAuc(changed) ?? 1) < 0.5, `a change of taste shows up as a low recent AUC, got ${recentAuc(changed)}`);
+  assert.equal(recentAuc(rows), undefined, "undated decisions can't be split by time");
 
   assert.equal(auc([{ s: 1, y: 1 }, { s: 0, y: 0 }]), 1);
   assert.equal(auc([{ s: 0, y: 1 }, { s: 0, y: 0 }]), 0.5);
