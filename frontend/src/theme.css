@@ -29,15 +29,16 @@
     font: inherit;
   }
 
-  /* iOS zooms into any field under 16px when it gets focus. */
-  @media (max-width: 767px) {
-    input, select, textarea {
-      font-size: 16px !important;
-    }
-  }
-
   a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
     @apply outline-none ring-2 ring-link ring-offset-2 ring-offset-bg;
+  }
+}
+
+/* iOS zooms into any field under 16px when it gets focus. Kept outside the layers so it wins over
+   the text-size utilities on each field. */
+@media (max-width: 767px) {
+  input, select, textarea {
+    font-size: 16px;
   }
 }
 
