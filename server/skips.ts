@@ -126,8 +126,8 @@ async function demo(): Promise<void> {
   const tmp = mkdtempSync(path.join(tmpdir(), "stash-scout-skips-"));
   const db = openDb(tmp);
   const w = fakeWhisparr();
-  const before = () => JSON.stringify([...w.movies].sort());
-  const cfg = { whisparrBaseUrl: "http://w", whisparrApiKey: "k", whisparrRootFolderPath: "/", whisparrQualityProfileId: 1 } as AppConfig;
+  const before = () => JSON.stringify([...w.movies].sort(([a], [b]) => a.localeCompare(b)));
+  const cfg = { whisparrBaseUrl: "https://whisparr.test", whisparrApiKey: "k", whisparrRootFolderPath: "/", whisparrQualityProfileId: 1 } as AppConfig;
 
   // Each kind of skip, undone, leaves Whisparr exactly as it was.
   w.movies.set("watching", { monitored: true, skipped: false, hasFile: false });
@@ -192,8 +192,8 @@ async function demo(): Promise<void> {
     ],
     "skip_log rows carried over, one already logged filled in rather than doubled; undone skips not revived",
   );
-  const tables = (migrated.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((t) => t.name);
-  assert.ok(!tables.includes("skip_log") && !tables.includes("ignored_scenes_migrated"), "old tables dropped");
+  const tables = new Set((migrated.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((t) => t.name));
+  assert.ok(!tables.has("skip_log") && !tables.has("ignored_scenes_migrated"), "old tables dropped");
   migrated.close();
   const again = openDb(old);
   assert.equal((again.prepare("SELECT count(*) AS c FROM decision_log").get() as { c: number }).c, 2, "running again changes nothing");
