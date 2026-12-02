@@ -1,4 +1,4 @@
-import { api } from "../api.js";
+import { api, type ExcludeSuggestion } from "../api.js";
 import { iconClose } from "../icons.js";
 
 export async function renderExcludeTagsPanel(): Promise<HTMLElement> {
@@ -67,6 +67,72 @@ export async function renderExcludeTagsPanel(): Promise<HTMLElement> {
     }, 250);
   });
 
-  await renderChips();
+  const suggestions = document.createElement("div");
+  suggestions.className = "flex flex-col gap-2 border-t border-line pt-3";
+  wrap.appendChild(suggestions);
+
+  function smallButton(label: string, primary: boolean, onClick: () => Promise<void>): HTMLButtonElement {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    b.className = primary
+      ? "bg-accent text-white rounded px-2.5 py-1 text-xs font-medium hover:brightness-110 disabled:opacity-40"
+      : "bg-transparent border border-line text-muted rounded px-2.5 py-1 text-xs hover:text-text disabled:opacity-40";
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      try {
+        await onClick();
+      } catch (err) {
+        b.disabled = false;
+        b.textContent = (err as Error).message;
+      }
+    });
+    return b;
+  }
+
+  function suggestionRow(s: ExcludeSuggestion): HTMLElement {
+    const row = document.createElement("div");
+    row.className = "flex items-center gap-3 text-sm";
+    const name = document.createElement("span");
+    name.className = "font-medium min-w-[10rem]";
+    name.textContent = s.name;
+    const counts = document.createElement("span");
+    counts.className = "text-xs text-muted flex-1";
+    counts.textContent = `kept ${s.adds} of ${s.adds + s.skips}`;
+    row.append(
+      name,
+      counts,
+      smallButton("Exclude", true, async () => {
+        await api.acceptExcludeSuggestion(s.name);
+        await Promise.all([renderChips(), renderSuggestions()]);
+      }),
+      smallButton("Dismiss", false, async () => {
+        await api.dismissExcludeSuggestion(s.name);
+        row.remove();
+      }),
+    );
+    return row;
+  }
+
+  async function renderSuggestions() {
+    const title = document.createElement("h4");
+    title.className = "m-0 text-xs font-semibold uppercase tracking-wide text-muted";
+    title.textContent = "Suggested from your skips";
+    const hint = document.createElement("p");
+    hint.className = "m-0 text-xs text-muted";
+    hint.textContent =
+      "Tags you keep skipping and hardly ever keep (skipped 8+ times, kept 30% or less). Tags your subscribed filters search for aren't suggested. Exclude hides them everywhere; Dismiss stops suggesting one.";
+    let list: ExcludeSuggestion[] = [];
+    try {
+      list = await api.excludeSuggestions();
+    } catch (err) {
+      suggestions.replaceChildren(title, hint, Object.assign(document.createElement("p"), { className: "m-0 text-xs text-muted", textContent: (err as Error).message }));
+      return;
+    }
+    const empty = Object.assign(document.createElement("p"), { className: "m-0 text-xs text-text-faint", textContent: "No suggestions right now." });
+    suggestions.replaceChildren(title, hint, ...(list.length ? list.map(suggestionRow) : [empty]));
+  }
+
+  await Promise.all([renderChips(), renderSuggestions()]);
   return wrap;
 }

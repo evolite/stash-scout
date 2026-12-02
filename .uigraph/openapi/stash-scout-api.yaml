@@ -259,6 +259,25 @@ paths:
       requestBody:
         content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: string }, name: { type: string } } } } }
       responses: { "201": { description: Updated list } }
+  /api/global-exclude-tags/suggestions:
+    get:
+      operationId: getExcludeSuggestions
+      summary: Tags the user keeps skipping and hardly ever keeps (skipped 8+ times, kept 30% or less), not excluded, dismissed or searched by a subscribed filter
+      responses: { "200": { description: Suggestions, least kept first, content: { application/json: { schema: { type: array, items: { type: object, properties: { name: { type: string }, adds: { type: integer }, skips: { type: integer } } } } } } } }
+  /api/global-exclude-tags/suggestions/accept:
+    post:
+      operationId: acceptExcludeSuggestion
+      summary: Look the suggested tag up on StashDB by name and add it to the global exclude list
+      requestBody:
+        content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string } } } } }
+      responses: { "201": { description: The exclude list }, "404": { description: StashDB has no tag with that name }, "502": { description: StashDB unreachable } }
+  /api/global-exclude-tags/suggestions/dismiss:
+    post:
+      operationId: dismissExcludeSuggestion
+      summary: Stop suggesting a tag
+      requestBody:
+        content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string } } } } }
+      responses: { "204": { description: Dismissed } }
   /api/global-exclude-tags/{id}:
     delete:
       operationId: removeGlobalExcludeTag

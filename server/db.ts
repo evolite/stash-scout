@@ -21,6 +21,11 @@ const SCHEMA = `
     name TEXT NOT NULL,
     added_at TEXT NOT NULL
   );
+  -- Exclude-tag suggestions the user turned down, by lowercased tag name, so they don't come back.
+  CREATE TABLE IF NOT EXISTS dismissed_exclude_suggestions (
+    name TEXT PRIMARY KEY,
+    dismissed_at TEXT NOT NULL
+  );
   -- Legacy: skips now live in Whisparr. Rows left here are still being migrated (see skipMigration.ts).
   CREATE TABLE IF NOT EXISTS ignored_scenes (
     id TEXT PRIMARY KEY,

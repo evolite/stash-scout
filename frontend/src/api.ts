@@ -16,6 +16,12 @@ export interface PreferenceStatus {
   error?: string;
 }
 
+export interface ExcludeSuggestion {
+  name: string;
+  adds: number;
+  skips: number;
+}
+
 /** Same bar as the server's GATE_MIN_AUC: below it the auto-add gate is ignored. */
 export const GATE_MIN_AUC = 0.75;
 
@@ -322,4 +328,17 @@ export const api = {
       body: JSON.stringify({ id, name }),
     }),
   removeGlobalExcludeTag: (id: string) => req(`/api/global-exclude-tags/${id}`, { method: "DELETE" }),
+  excludeSuggestions: () => req<ExcludeSuggestion[]>(`/api/global-exclude-tags/suggestions`),
+  acceptExcludeSuggestion: (name: string) =>
+    req<GlobalExcludeTag[]>(`/api/global-exclude-tags/suggestions/accept`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    }),
+  dismissExcludeSuggestion: (name: string) =>
+    req(`/api/global-exclude-tags/suggestions/dismiss`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    }),
 };

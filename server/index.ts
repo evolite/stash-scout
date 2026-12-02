@@ -48,7 +48,7 @@ app.use("/api", whisparrRouter(cfg, whisparr));
 app.use("/api", filtersRouter());
 app.use("/api", performerSearchesRouter());
 app.use("/api", ignoredScenesRouter(cfg, whisparr));
-app.use("/api", globalExcludeTagsRouter());
+app.use("/api", globalExcludeTagsRouter(cfg, { whisparr, stashdb }));
 app.use("/api", settingsRouter(cfg, localStash, whisparr, scorer, { stashdb, localStash, whisparr, scorer }));
 app.use("/api", statsRouter(cfg, whisparr));
 
