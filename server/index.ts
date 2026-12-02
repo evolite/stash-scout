@@ -1,4 +1,5 @@
 import express from "express";
+import compression from "compression";
 import rateLimit from "express-rate-limit";
 import path from "node:path";
 import { readFileSync } from "node:fs";
@@ -41,6 +42,8 @@ app.use((_req, res, next) => {
   next();
 });
 app.set("trust proxy", 1);
+// Scene lists are mostly repeated JSON keys: a 75 KB page goes out as ~17 KB.
+app.use(compression());
 app.use(express.json({ limit: "5mb" }));
 
 app.use("/api", authRouter(cfg));

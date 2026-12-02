@@ -25,18 +25,20 @@ function statusPill(ok: boolean | null): HTMLElement {
   return pill;
 }
 
-function statusKind(ok: boolean | null): "unknown" | "connected" | "offline" {
+/** `undefined` while the connection test is still running. */
+function statusKind(ok: boolean | null | undefined): "checking" | "unknown" | "connected" | "offline" {
+  if (ok === undefined) return "checking";
   if (ok === null) return "unknown";
   return ok ? "connected" : "offline";
 }
 
-function setStatusPill(pill: HTMLElement, ok: boolean | null): void {
+function setStatusPill(pill: HTMLElement, ok: boolean | null | undefined): void {
   const dot = pill.children[0] as HTMLElement;
   const label = pill.children[1] as HTMLElement;
   const kind = statusKind(ok);
-  const dotColor = { unknown: "bg-text-faint", connected: "bg-success", offline: "bg-danger" }[kind];
-  const textColor = { unknown: "text-text-faint", connected: "text-success", offline: "text-danger" }[kind];
-  const text = { unknown: "Unknown", connected: "Connected", offline: "Offline" }[kind];
+  const dotColor = { checking: "bg-text-faint", unknown: "bg-text-faint", connected: "bg-success", offline: "bg-danger" }[kind];
+  const textColor = { checking: "text-text-faint", unknown: "text-text-faint", connected: "text-success", offline: "text-danger" }[kind];
+  const text = { checking: "Checking…", unknown: "Unknown", connected: "Connected", offline: "Offline" }[kind];
   dot.className = `inline-block w-[7px] h-[7px] rounded-full shrink-0 ${dotColor}`;
   label.className = textColor;
   label.textContent = text;
@@ -145,7 +147,10 @@ export function renderSettingsView(): HTMLElement {
     // Started alongside the page's own requests so the scorer toggles don't wait for them first.
     const preference = api.preferenceScoring();
     preference.catch(() => {});
-    const [cfg, settings, test] = await Promise.all([api.getConfig(), api.settings(), api.testSettings()]);
+    // The connection test talks to every upstream, so the page is drawn first and the pills fill in after.
+    const test = api.testSettings();
+    test.catch(() => {});
+    const [cfg, settings] = await Promise.all([api.getConfig(), api.settings()]);
     container.innerHTML = "";
 
     const nav = document.createElement("nav");
@@ -170,7 +175,7 @@ export function renderSettingsView(): HTMLElement {
     }
 
     const stashdbS = section("StashDB", "Scene & performer metadata.");
-    setStatusPill(stashdbS.pill, test.stashdb);
+    setStatusPill(stashdbS.pill, undefined);
     const stashdbUrl = fieldRow("URL", { value: cfg.stashdbUrl });
     const stashdbKey = fieldRow("API Key", { type: "password", placeholder: cfg.stashdbApiKeySet ? "(unchanged)" : "not set" });
     stashdbS.body.appendChild(stashdbUrl.row);
@@ -178,7 +183,7 @@ export function renderSettingsView(): HTMLElement {
     addPage("Connections", "stashdb", "StashDB", stashdbS.section, true);
 
     const stashS = section("Local Stash", "Checks your library.");
-    setStatusPill(stashS.pill, test.localStash);
+    setStatusPill(stashS.pill, undefined);
     if (!settings.localStashConfigured) stashS.note.textContent = "not configured";
     const stashGqlUrl = fieldRow("GraphQL URL", { value: cfg.localStashUrl, placeholder: "http://localhost:9999/graphql" });
     stashGqlUrl.input.title = "Used to connect and query your library — can be a remote/tunneled address.";
@@ -191,7 +196,15 @@ export function renderSettingsView(): HTMLElement {
     addPage("Connections", "stash", "Local Stash", stashS.section, true);
 
     const whisparrS = section("Whisparr", "Auto-downloads monitored scenes.");
-    setStatusPill(whisparrS.pill, test.whisparr);
+    setStatusPill(whisparrS.pill, undefined);
+    void test.then(
+      (t) => {
+        setStatusPill(stashdbS.pill, t.stashdb);
+        setStatusPill(stashS.pill, t.localStash);
+        setStatusPill(whisparrS.pill, t.whisparr);
+      },
+      () => [stashdbS, stashS, whisparrS].forEach((x) => setStatusPill(x.pill, null)),
+    );
     if (!settings.whisparrConfigured) whisparrS.note.textContent = "not configured";
     else if (!settings.whisparrFullyConfigured) whisparrS.note.textContent = "missing root folder / quality profile";
     const whisparrUrl = fieldRow("Base URL", { value: cfg.whisparrBaseUrl, placeholder: "http://localhost:6969" });
