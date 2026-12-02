@@ -4,7 +4,7 @@ import { iconPlay, iconPlus, iconMinus } from "../icons.js";
 import { navigateToPerformer, navigateToStudio } from "../navigation.js";
 import { isGenderShown } from "../genderPrefs.js";
 import { isInLibraryMode } from "./Navbar.js";
-import type { ScenePreference, ScoreFactor, ScoreFactorKind } from "../../../shared/types.js";
+import type { ScenePreference, ScoreFactor } from "../../../shared/types.js";
 
 function isWithinLastWeek(releaseDate: string | null): boolean {
   if (!releaseDate) return false;
@@ -62,18 +62,13 @@ function renderScoreChip(pref: NonNullable<Scene["preference"]>): HTMLElement {
   return chip;
 }
 
-const MAX_FACTORS_PER_SIDE = 6;
-const MAX_UNKNOWN = 8;
+const MAX_FACTORS_PER_SIDE = 3;
 let breakdownEl: HTMLDivElement | null = null;
 
 function hideScoreBreakdown(): void {
   breakdownEl?.remove();
   breakdownEl = null;
   window.removeEventListener("scroll", hideScoreBreakdown, true);
-}
-
-function factorLabel(f: { kind: ScoreFactorKind; name: string }): string {
-  return f.kind === "performer" ? f.name : `${f.kind === "studio" ? "Studio" : "Tag"}: ${f.name}`;
 }
 
 function el(tag: string, className: string, text?: string): HTMLElement {
@@ -83,49 +78,27 @@ function el(tag: string, className: string, text?: string): HTMLElement {
   return e;
 }
 
-function factorSection(title: string, factors: ScoreFactor[], colorClass: string): HTMLElement | null {
-  if (factors.length === 0) return null;
-  const section = el("div", "flex flex-col gap-1");
-  section.appendChild(el("div", "text-[10px] uppercase tracking-wide text-text-faint", title));
-  for (const f of factors.slice(0, MAX_FACTORS_PER_SIDE)) {
-    const row = el("div", "grid grid-cols-[1fr_auto] gap-x-2 items-baseline");
-    row.append(
-      el("span", "truncate", factorLabel(f)),
-      el("span", `tabular-nums font-semibold ${colorClass}`, `${f.points > 0 ? "+" : "−"}${Math.abs(f.points)}`),
-      el("span", "col-span-2 text-[10px] text-text-faint", `added ${f.adds}, skipped ${f.skips}`),
-    );
-    section.appendChild(row);
-  }
-  const rest = factors.length - MAX_FACTORS_PER_SIDE;
-  if (rest > 0) section.appendChild(el("div", "text-[10px] text-text-faint", `+${rest} smaller`));
-  return section;
+function factorRow(f: ScoreFactor): HTMLElement {
+  const row = el("div", "grid grid-cols-[1fr_auto_2.25rem] gap-x-2 items-baseline");
+  row.append(
+    el("span", "truncate", f.kind === "studio" ? `${f.name} (studio)` : f.name),
+    el("span", "tabular-nums text-[10px] text-text-faint", `${f.adds}/${f.skips}`),
+    el("span", `tabular-nums text-right font-semibold ${f.points > 0 ? "text-success" : "text-danger"}`, `${f.points > 0 ? "+" : "−"}${Math.abs(f.points)}`),
+  );
+  return row;
 }
 
 function showScoreBreakdown(chip: HTMLElement, pref: ScenePreference): void {
   hideScoreBreakdown();
-  const box = el("div", "fixed z-50 w-72 rounded-md bg-surface-3 border border-line shadow-card p-3 text-xs text-text flex flex-col gap-2.5 pointer-events-none") as HTMLDivElement;
-  box.appendChild(el("div", "text-sm font-semibold", `${pref.score} · ${pref.score >= 50 ? "Likely add" : "Likely skip"}`));
-  const up = pref.factors.filter((f) => f.points > 0);
-  const down = pref.factors.filter((f) => f.points < 0);
-  const minor = pref.factors.length - up.length - down.length;
-  for (const s of [factorSection("Pushed up", up, "text-success"), factorSection("Pulled down", down, "text-danger")]) if (s) box.appendChild(s);
-  if (minor > 0) box.appendChild(el("div", "text-[10px] text-text-faint", `${minor} more with under a point of effect`));
-  if (pref.unknown.length > 0) {
-    const names = pref.unknown.slice(0, MAX_UNKNOWN).map(factorLabel).join(", ");
-    const more = pref.unknown.length > MAX_UNKNOWN ? ` +${pref.unknown.length - MAX_UNKNOWN}` : "";
-    const u = el("div", "flex flex-col gap-0.5");
-    u.append(el("div", "text-[10px] uppercase tracking-wide text-text-faint", "No history yet, not counted"), el("div", "text-muted", names + more));
-    box.appendChild(u);
-  }
-  const ratio = pref.overall.skips > 0 ? Math.round((pref.overall.adds / pref.overall.skips) * 10) / 10 : null;
-  const ratioText = ratio !== null ? ` Overall you add about ${ratio} for every skip, so a factor below that leans skip.` : "";
-  box.appendChild(
-    el(
-      "div",
-      "text-[10px] text-text-faint border-t border-line pt-2",
-      `A scene with nothing known scores ${pref.baseline}; the figures above take it from there to ${pref.score}, give or take rounding.${ratioText}`,
-    ),
-  );
+  const box = el("div", "fixed z-50 w-60 rounded-md bg-surface-3 border border-line shadow-card px-3 py-2 text-xs text-text flex flex-col gap-1 pointer-events-none") as HTMLDivElement;
+  const head = el("div", "flex items-baseline justify-between mb-0.5");
+  head.append(el("span", "font-semibold", `${pref.score} · ${pref.score >= 50 ? "Likely add" : "Likely skip"}`), el("span", "text-[10px] text-text-faint", "added/skipped"));
+  box.appendChild(head);
+  const up = pref.factors.filter((f) => f.points > 0).slice(0, MAX_FACTORS_PER_SIDE);
+  const down = pref.factors.filter((f) => f.points < 0).slice(0, MAX_FACTORS_PER_SIDE);
+  for (const f of [...up, ...down]) box.appendChild(factorRow(f));
+  const newPeople = pref.unknown.filter((u) => u.kind !== "tag");
+  if (newPeople.length > 0) box.appendChild(el("div", "text-[10px] text-text-faint truncate", `New, not counted: ${newPeople.map((u) => u.name).join(", ")}`));
   document.body.appendChild(box);
   const r = chip.getBoundingClientRect();
   const b = box.getBoundingClientRect();
