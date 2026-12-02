@@ -12,6 +12,10 @@ import { labelMovie } from "./preferenceScorer.js";
  */
 const MIN_SKIPS = 8;
 const MAX_KEPT_SHARE = 0.3;
+/** Only the clearest ones, so the list stays short enough to act on; dismissing one brings up the next. */
+const MAX_SUGGESTIONS = 20;
+/** Pseudo-decisions at the user's usual add rate, so 0 kept of 10 doesn't outrank 16 kept of 124. */
+const SMOOTHING = 5;
 
 export interface ExcludeSuggestion {
   name: string;
@@ -19,11 +23,13 @@ export interface ExcludeSuggestion {
   skips: number;
 }
 
-export function pickSuggestions(counts: Map<string, { name: string; adds: number; skips: number }>, ignore: Set<string>): ExcludeSuggestion[] {
+function pickSuggestions(counts: Map<string, { name: string; adds: number; skips: number }>, ignore: Set<string>, addRate: number): ExcludeSuggestion[] {
+  const strength = (c: ExcludeSuggestion) => Math.log((c.adds + SMOOTHING * addRate) / (c.skips + SMOOTHING * (1 - addRate)));
   return [...counts.entries()]
     .filter(([key, c]) => !ignore.has(key) && c.skips >= MIN_SKIPS && c.adds / (c.adds + c.skips) <= MAX_KEPT_SHARE)
     .map(([, c]) => ({ name: c.name, adds: c.adds, skips: c.skips }))
-    .sort((a, b) => a.adds / (a.adds + a.skips) - b.adds / (b.adds + b.skips) || b.skips - a.skips);
+    .sort((a, b) => strength(a) - strength(b))
+    .slice(0, MAX_SUGGESTIONS);
 }
 
 /** Tag ids the subscribed filters search for: their scenes fill the feed, so their tags are in many skips by design. */
@@ -41,9 +47,13 @@ export async function excludeSuggestions(cfg: AppConfig, deps: { whisparr: Whisp
     deps.stashdb.findTagsByIds(subscribedTagIds()).catch(() => []),
   ]);
   const counts = new Map<string, { name: string; adds: number; skips: number }>();
+  let adds = 0;
+  let decisions = 0;
   for (const m of movies) {
     const y = labelMovie(m, skipTag, autoTag);
     if (y === null) continue;
+    decisions++;
+    adds += y;
     for (const name of new Set(m.genres ?? [])) {
       const c = counts.get(name.toLowerCase()) ?? { name, adds: 0, skips: 0 };
       if (y === 1) c.adds++;
@@ -56,7 +66,7 @@ export async function excludeSuggestions(cfg: AppConfig, deps: { whisparr: Whisp
     ...(db.prepare("SELECT name FROM dismissed_exclude_suggestions").all() as { name: string }[]).map((r) => r.name),
     ...subscribed.map((t) => t.name.toLowerCase()),
   ]);
-  return pickSuggestions(counts, ignore);
+  return pickSuggestions(counts, ignore, decisions ? adds / decisions : 0.5);
 }
 
 export function dismissSuggestion(name: string): void {
@@ -79,11 +89,15 @@ function demo(): void {
     ["adorable", c(3, 45, "Adorable")],
     ["taboo", c(46, 55, "Taboo")],
   ]);
+  counts.set("rubbing", c(16, 108, "Rubbing"));
+  counts.set("hospital", c(0, 10, "Hospital"));
   assert.deepEqual(
-    pickSuggestions(counts, new Set(["adorable"])).map((s) => s.name),
-    ["Submissive", "Step Dad"],
-    "only clear outliers with enough skips, least kept first; ignored names never come back",
+    pickSuggestions(counts, new Set(["adorable"]), 0.56).map((s) => s.name),
+    ["Rubbing", "Hospital", "Submissive", "Step Dad"],
+    "only clear outliers with enough skips, strongest evidence first; ignored names never come back",
   );
+  const many = new Map(Array.from({ length: 40 }, (_, i) => [`t${i}`, c(0, 10 + i, `T${i}`)]));
+  assert.equal(pickSuggestions(many, new Set(), 0.5).length, 20, "at most 20 at a time");
   console.log("excludeSuggestions.ts self-check passed");
 }
 

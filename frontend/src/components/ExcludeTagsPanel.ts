@@ -121,7 +121,7 @@ export async function renderExcludeTagsPanel(): Promise<HTMLElement> {
     const hint = document.createElement("p");
     hint.className = "m-0 text-xs text-muted";
     hint.textContent =
-      "Tags you keep skipping and hardly ever keep (skipped 8+ times, kept 30% or less). Tags your subscribed filters search for aren't suggested. Exclude hides them everywhere; Dismiss stops suggesting one.";
+      "The 20 clearest tags you keep skipping and hardly ever keep (skipped 8+ times, kept 30% or less). Tags your subscribed filters search for aren't suggested. Exclude hides them everywhere; Dismiss stops suggesting one and brings up the next.";
     let list: ExcludeSuggestion[] = [];
     try {
       list = await api.excludeSuggestions();

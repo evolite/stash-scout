@@ -262,8 +262,8 @@ paths:
   /api/global-exclude-tags/suggestions:
     get:
       operationId: getExcludeSuggestions
-      summary: Tags the user keeps skipping and hardly ever keeps (skipped 8+ times, kept 30% or less), not excluded, dismissed or searched by a subscribed filter
-      responses: { "200": { description: Suggestions, least kept first, content: { application/json: { schema: { type: array, items: { type: object, properties: { name: { type: string }, adds: { type: integer }, skips: { type: integer } } } } } } } }
+      summary: The 20 clearest tags the user keeps skipping and hardly ever keeps (skipped 8+ times, kept 30% or less), not excluded, dismissed or searched by a subscribed filter
+      responses: { "200": { description: Suggestions, strongest evidence first, content: { application/json: { schema: { type: array, items: { type: object, properties: { name: { type: string }, adds: { type: integer }, skips: { type: integer } } } } } } } }
   /api/global-exclude-tags/suggestions/accept:
     post:
       operationId: acceptExcludeSuggestion
