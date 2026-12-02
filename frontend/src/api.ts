@@ -93,6 +93,8 @@ export interface SceneFilter {
   direction?: "ASC" | "DESC";
   page?: number;
   per_page?: number;
+  /** A list with a known end, e.g. the top 100 of a chart; the server can then order it by score as a whole. */
+  limit?: number;
 }
 
 export type SavedFilter = BaseSavedFilter<SceneFilter>;

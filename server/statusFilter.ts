@@ -4,6 +4,7 @@ import type { WhisparrClient } from "./whisparrClient.js";
 import type { Scene } from "../shared/types.js";
 import { getSceneStatus } from "./stateMachine.js";
 import { capMap } from "./cacheUtil.js";
+import { strict as assert } from "node:assert";
 
 const ALREADY_ADDED_KINDS = new Set(["in-stash", "monitored", "previously-added", "downloading", "skipped"]);
 const RAW_PAGE_SIZE = 40;
@@ -13,14 +14,33 @@ const CURSOR_MAX_ENTRIES = 200;
 
 export type Orientation = "gay" | "lesbian" | "straight";
 
+/** Crawl rounds allowed when the whole list is ordered at once, whatever `SCAN_BUDGET` says. */
+const RANK_SCAN_BUDGET = 20;
+
 interface Cursor {
   visible: Scene[];
   seen: Set<string>;
   rawPage: number;
   exhausted: boolean;
   at: number;
+  /** The whole list in ranked order, once it has been ordered; pages are then served from it. */
+  ranked?: Scene[];
+}
+
+/**
+ * Order the whole list instead of serving it in StashDB's order: crawl up to `limit` scenes, then
+ * `order` them once. `order` returns null when it can't rank yet (no model), so the next page tries again.
+ */
+export interface RankOption {
+  limit: number;
+  order: (scenes: Scene[]) => Promise<Scene[] | null>;
 }
 const cursors = new Map<string, Cursor>();
+
+/** A page of a ranked list: the whole list is known, so the count is exact. */
+function rankedPage(ranked: Scene[], skip: number, perPage: number): { count: number; scenes: Scene[]; approximateCount: boolean } {
+  return { count: ranked.length, scenes: ranked.slice(skip, skip + perPage), approximateCount: false };
+}
 
 export function parseHide(v: unknown): Orientation[] {
   return typeof v === "string" ? (v.split(",").filter((o) => o === "gay" || o === "lesbian" || o === "straight") as Orientation[]) : [];
@@ -45,9 +65,10 @@ export async function fetchFilteredPage(
   page: number,
   perPage: number,
   cacheKey: string,
-  opts: { requireUnadded?: boolean; maxDurationSeconds?: number; excludeIds?: Set<string>; hide?: Orientation[]; bypassCache?: boolean } = {},
+  opts: { requireUnadded?: boolean; maxDurationSeconds?: number; excludeIds?: Set<string>; hide?: Orientation[]; bypassCache?: boolean; rank?: RankOption } = {},
 ): Promise<{ count: number; scenes: Scene[]; approximateCount: boolean }> {
   const skip = (page - 1) * perPage;
+  const rank = opts.rank;
   if (opts.bypassCache) cursors.delete(cacheKey);
   let entry = cursors.get(cacheKey);
   if (!entry || Date.now() - entry.at > CURSOR_TTL_MS) {
@@ -55,9 +76,13 @@ export async function fetchFilteredPage(
     cursors.set(cacheKey, entry);
     capMap(cursors, CURSOR_MAX_ENTRIES);
   }
-  const visible = () => (opts.excludeIds?.size ? entry!.visible.filter((s) => !opts.excludeIds!.has(s.id)) : entry!.visible);
+  const unexcluded = (list: Scene[]) => (opts.excludeIds?.size ? list.filter((s) => !opts.excludeIds!.has(s.id)) : list);
+  const visible = () => unexcluded(entry!.visible);
 
-  for (let round = 0; round < SCAN_BUDGET && !entry.exhausted && visible().length < skip + perPage; round++) {
+  if (entry.ranked && rank) return rankedPage(unexcluded(entry.ranked), skip, perPage);
+  const wanted = rank ? rank.limit : skip + perPage;
+  const budget = rank ? RANK_SCAN_BUDGET : SCAN_BUDGET;
+  for (let round = 0; round < budget && !entry.exhausted && visible().length < wanted; round++) {
     const raw = await fetchRawPage(entry.rawPage, RAW_PAGE_SIZE);
     const fresh = raw.scenes.filter((s) => !entry!.seen.has(s.id));
     fresh.forEach((s) => entry!.seen.add(s.id));
@@ -75,10 +100,57 @@ export async function fetchFilteredPage(
     else entry.exhausted = true;
   }
 
+  if (rank) {
+    const ranked = await rank.order(visible().slice(0, rank.limit));
+    if (ranked) {
+      entry.ranked = ranked;
+      return rankedPage(ranked, skip, perPage);
+    }
+  }
+
   const all = visible();
   return {
     count: entry.exhausted ? all.length : all.length + 1,
     scenes: all.slice(skip, skip + perPage),
     approximateCount: !entry.exhausted,
   };
+}
+
+async function demo(): Promise<void> {
+  const cfg = {} as AppConfig;
+  const clients = {} as { localStash: LocalStashClient; whisparr: WhisparrClient };
+  const scene = (n: number): Scene => ({ id: `s${n}`, title: `${n}`, release_date: null, duration: null, studio: null, tags: [], images: [], performers: [] });
+  // 100 scenes over three raw pages; the higher the number, the better the score.
+  const all = Array.from({ length: 100 }, (_, i) => scene(i));
+  let requests = 0;
+  const fetchRaw = async (rawPage: number, pp: number) => {
+    requests++;
+    return { scenes: all.slice((rawPage - 1) * pp, rawPage * pp) };
+  };
+  const order = async (scenes: Scene[]) => [...scenes].sort((a, b) => Number(b.title) - Number(a.title));
+  const rank: RankOption = { limit: 60, order };
+
+  const p1 = await fetchFilteredPage(cfg, clients, fetchRaw, 1, 10, "t", { rank });
+  assert.deepEqual(p1.scenes.map((s) => s.id).slice(0, 3), ["s59", "s58", "s57"], "the best of the first 60 come first, even from the second raw page");
+  assert.equal(p1.count, 60, "capped at the limit");
+  assert.equal(requests, 2, "crawls only as far as the limit");
+  const p2 = await fetchFilteredPage(cfg, clients, fetchRaw, 2, 10, "t", { rank, excludeIds: new Set(["s59"]) });
+  assert.equal(p2.scenes[0].id, "s48", "a skipped scene drops out without reordering the rest");
+  assert.equal(requests, 2, "later pages come from the ranked list");
+
+  let ready = false;
+  const notYet: RankOption = { limit: 30, order: async (scenes) => (ready ? order(scenes) : null) };
+  const u = await fetchFilteredPage(cfg, clients, fetchRaw, 1, 5, "u", { rank: notYet });
+  assert.equal(u.scenes[0].id, "s0", "without a model the list keeps StashDB's order");
+  ready = true;
+  const v = await fetchFilteredPage(cfg, clients, fetchRaw, 1, 5, "u", { rank: notYet });
+  assert.equal(v.scenes[0].id, "s29", "ranked once the model is ready");
+
+  const plain = await fetchFilteredPage(cfg, clients, fetchRaw, 1, 10, "plain");
+  assert.equal(plain.scenes[0].id, "s0", "without ranking nothing changes");
+  console.log("statusFilter.ts self-check passed");
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  await demo();
 }

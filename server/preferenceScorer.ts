@@ -940,6 +940,20 @@ export class PreferenceScorer {
     return this.model ? scoreFeatures(this.model, sceneFeatures(scene, this.opinions)) : null;
   }
 
+  /**
+   * The scenes ordered by score, highest first; unscored ones last, ties kept in their order.
+   * Null without a model, so callers keep StashDB's order and can try again later.
+   */
+  async rankAll(scenes: Scene[]): Promise<Scene[] | null> {
+    if (!this.cfg.preferenceScoring) return null;
+    this.types?.remember(scenes);
+    await this.refresh();
+    const model = this.model;
+    if (!model) return null;
+    const score = new Map(scenes.map((s) => [s.id, scoreFeatures(model, sceneFeatures(s, this.opinions))?.score ?? -1]));
+    return [...scenes].sort((a, b) => score.get(b.id)! - score.get(a.id)!);
+  }
+
   /** Returns copies with `preference` set; never mutates scenes held in feed caches. */
   async annotate<T extends { scenes: Scene[] }>(result: T): Promise<T> {
     if (!this.cfg.preferenceScoring) return result;

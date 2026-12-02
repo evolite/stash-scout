@@ -5,7 +5,7 @@ import type { WhisparrClient } from "./whisparrClient.js";
 import type { Scene } from "../shared/types.js";
 import { db, filterRowToSavedFilter } from "./db.js";
 import { parseStashFilter } from "./filterUtils.js";
-import { fetchFilteredPage, type Orientation } from "./statusFilter.js";
+import { fetchFilteredPage, type Orientation, type RankOption } from "./statusFilter.js";
 import { getSkippedIds } from "./skips.js";
 
 const SUBSCRIBED_WINDOW_DAYS: Record<string, number> = { week: 7, month: 30, year: 365 };
@@ -21,7 +21,7 @@ export function mergeExcludeIds(a: string[], b: string[]): string[] {
 
 export async function getSubscribedFeed(
   deps: { stashdb: StashDBClient; cfg: AppConfig; localStash: LocalStashClient; whisparr: WhisparrClient },
-  opts: { window: string; page: number; perPage: number; refresh?: boolean; source?: string; unadded?: boolean; hide?: Orientation[]; autoAddOnly?: boolean },
+  opts: { window: string; page: number; perPage: number; refresh?: boolean; source?: string; unadded?: boolean; hide?: Orientation[]; autoAddOnly?: boolean; rank?: RankOption },
 ): Promise<{ count: number; scenes: Scene[]; approximateCount: boolean }> {
   const { stashdb, cfg, localStash, whisparr } = deps;
   const { page, perPage, refresh = false } = opts;
@@ -82,7 +82,7 @@ export async function getSubscribedFeed(
     },
     page,
     perPage,
-    JSON.stringify({ route: "subscribed", cacheKey, unadded, hide: opts.hide ?? [] }),
-    { requireUnadded: unadded, excludeIds: ignoredIds, hide: opts.hide, bypassCache: reseed },
+    JSON.stringify({ route: "subscribed", cacheKey, unadded, hide: opts.hide ?? [], ranked: !!opts.rank }),
+    { requireUnadded: unadded, excludeIds: ignoredIds, hide: opts.hide, bypassCache: reseed, rank: opts.rank },
   );
 }

@@ -303,11 +303,11 @@ function renderPreferencePanel(): HTMLElement {
   sortBox.type = "checkbox";
   sortBox.disabled = true;
   const sortLabel = document.createElement("span");
-  sortLabel.textContent = "Best first on each page";
+  sortLabel.textContent = "Best first";
   sortRow.append(sortBox, sortLabel);
   const sortHint = document.createElement("p");
   sortHint.className = "m-0 text-xs text-muted";
-  sortHint.textContent = "Reorders the scenes on each page by score, highest first. Which scenes land on a page still follows the page's own sort.";
+  sortHint.textContent = "Charts and the subscribed feed are ordered by score as a whole, highest first: the top 100 of a chart, the first 300 scenes of the feed's week (120 for month and year). Other pages are reordered page by page.";
   const status = document.createElement("p");
   status.className = "m-0 text-xs text-muted";
   status.textContent = "Loading…";

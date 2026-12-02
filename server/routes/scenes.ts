@@ -8,10 +8,22 @@ import { getGlobalExcludeIds, mergeExcludeIds, getSubscribedFeed } from "../subs
 import { getSkippedIds } from "../skips.js";
 import { db } from "../db.js";
 import type { PreferenceScorer } from "../preferenceScorer.js";
-import { fetchFilteredPage, parseHide } from "../statusFilter.js";
+import { fetchFilteredPage, parseHide, type RankOption } from "../statusFilter.js";
+
+/**
+ * How far the Subscribed feed is read before it's ordered by score. Each raw page of the merged feed
+ * asks StashDB once per subscribed source (30 requests a minute), and month and year are reshuffled
+ * on every visit, so those stop sooner: 120 takes ~10s on "year", 300 took over a minute.
+ */
+const FEED_RANK_LIMIT: Record<string, number> = { week: 300, month: 120, year: 120 };
+/** The most a list asks to have ordered by score (Trending asks for 100). */
+const MAX_RANK_LIMIT = 300;
 
 export function scenesRouter(stashdb: StashDBClient, cfg: AppConfig, localStash: LocalStashClient, whisparr: WhisparrClient, scorer: PreferenceScorer) {
   const router = Router();
+  /** Whole-list ordering by score, when the user turned it on and the scorer is running. */
+  const rankBy = (limit: number): RankOption | undefined =>
+    cfg.preferenceScoring && cfg.preferenceSortPages ? { limit, order: (scenes) => scorer.rankAll(scenes) } : undefined;
 
   router.get("/scenes", async (req, res) => {
     try {
@@ -28,9 +40,12 @@ export function scenesRouter(stashdb: StashDBClient, cfg: AppConfig, localStash:
       const maxDuration = q.max_duration ? Number(q.max_duration) : undefined;
       const hide = parseHide(q.hide);
       const ignoredIds = await getSkippedIds(db, cfg, whisparr);
-      if (unadded || maxDuration || hide.length > 0 || ignoredIds.size > 0) {
+      // A list with a known end (Trending: the top 100) can be ordered by score as a whole.
+      const limit = q.limit ? Math.min(MAX_RANK_LIMIT, Math.max(1, Number(q.limit) || 0)) : undefined;
+      const rank = limit ? rankBy(limit) : undefined;
+      if (unadded || maxDuration || hide.length > 0 || ignoredIds.size > 0 || rank) {
         let bypass = refresh;
-        const cacheKey = JSON.stringify({ route: "scenes", ...input, page: undefined, per_page: undefined, allExcludes, unadded, maxDuration, hide });
+        const cacheKey = JSON.stringify({ route: "scenes", ...input, page: undefined, per_page: undefined, allExcludes, unadded, maxDuration, hide, rank: rank?.limit });
         const result = await fetchFilteredPage(
           cfg,
           { localStash, whisparr },
@@ -44,7 +59,7 @@ export function scenesRouter(stashdb: StashDBClient, cfg: AppConfig, localStash:
           page,
           perPage,
           cacheKey,
-          { requireUnadded: unadded, maxDurationSeconds: maxDuration, excludeIds: ignoredIds, hide, bypassCache: refresh },
+          { requireUnadded: unadded, maxDurationSeconds: maxDuration, excludeIds: ignoredIds, hide, bypassCache: refresh, rank },
         );
         res.json(await scorer.annotate(result));
         return;
@@ -187,7 +202,7 @@ export function scenesRouter(stashdb: StashDBClient, cfg: AppConfig, localStash:
       const source = typeof q.source === "string" ? q.source : undefined;
       const unadded = q.unadded !== "0";
       const hide = parseHide(q.hide);
-      const result = await getSubscribedFeed({ stashdb, cfg, localStash, whisparr }, { window, page, perPage, refresh, source, unadded, hide });
+      const result = await getSubscribedFeed({ stashdb, cfg, localStash, whisparr }, { window, page, perPage, refresh, source, unadded, hide, rank: rankBy(FEED_RANK_LIMIT[window] ?? FEED_RANK_LIMIT.week) });
       res.json(await scorer.annotate(result));
     } catch (err) {
       res.status(502).json({ error: (err as Error).message });

@@ -212,7 +212,7 @@ export function renderSubscribedView(): HTMLElement {
       const result =
         st.sort === "RANDOM"
           ? await api.randomScenes(filter, refresh)
-          : await api.queryScenes({ ...filter, sort: st.sort, direction: "DESC" }, refresh);
+          : await api.queryScenes({ ...filter, sort: st.sort, direction: "DESC", limit: TRENDING_LIMIT }, refresh);
       return { ...result, count: Math.min(result.count, TRENDING_LIMIT), approximateCount: false };
     },
     emptyMessage: "Nothing to show right now.",
