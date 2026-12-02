@@ -454,8 +454,10 @@ export function renderSettingsView(): HTMLElement {
     const excludeTitle = document.createElement("h3");
     excludeTitle.className = "m-0 text-sm font-semibold";
     excludeTitle.textContent = "Global Exclusion Filters";
-    excludeTitle.title = "Hidden everywhere scenes are fetched — Scenes and the Feed — instead of adding the same exclude to every saved filter.";
-    excludePanel.append(excludeTitle);
+    const excludeHint = document.createElement("p");
+    excludeHint.className = "m-0 text-xs text-muted";
+    excludeHint.textContent = "Scenes with these tags are hidden everywhere: Scenes, Charts and the Feed. One list instead of the same exclude on every saved filter.";
+    excludePanel.append(excludeTitle, excludeHint);
     addPage("Browsing", "exclude", "Global Exclusion Filters", excludePanel, false);
     void renderExcludeTagsPanel().then((p) => excludePanel.appendChild(p));
 
