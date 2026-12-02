@@ -385,10 +385,15 @@ components:
             reasons: { type: array, items: { type: string }, description: Studios, performers or tags pushing toward the predicted side }
             baseline: { type: integer, description: Score of a scene with nothing known }
             overall: { type: object, properties: { adds: { type: integer }, skips: { type: integer } }, description: All decisions the model learned from }
-            factors:
+            groups:
               type: array
-              description: Every known factor, biggest effect first; the points add up to score - baseline (sampled Shapley values)
-              items: { type: object, properties: { kind: { type: string, enum: [studio, performer, tag] }, name: { type: string }, points: { type: integer }, adds: { type: integer }, skips: { type: integer } } }
+              description: Studio, performers and each StashDB tag category, biggest effect first; the points add up to score - baseline (sampled Shapley values)
+              items:
+                type: object
+                properties:
+                  name: { type: string }
+                  points: { type: integer }
+                  factors: { type: array, items: { type: object, properties: { kind: { type: string, enum: [studio, performer, tag] }, name: { type: string }, points: { type: integer }, adds: { type: integer }, skips: { type: integer } } } }
             unknown: { type: array, items: { type: object, properties: { kind: { type: string, enum: [studio, performer, tag] }, name: { type: string } } }, description: Factors with no history, not counted }
     PreferenceStatus:
       type: object

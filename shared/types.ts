@@ -24,6 +24,13 @@ export interface ScoreFactor {
   skips: number;
 }
 
+export interface ScoreGroup {
+  name: string;
+  points: number;
+  /** The studio, performers or tags in this group, biggest effect first. */
+  factors: ScoreFactor[];
+}
+
 export interface ScenePreference {
   score: number;
   reasons: string[];
@@ -31,8 +38,8 @@ export interface ScenePreference {
   baseline: number;
   /** All the decisions the model learned from, to read each factor's adds and skips against. */
   overall: { adds: number; skips: number };
-  /** Every factor the model knows, biggest effect first. */
-  factors: ScoreFactor[];
+  /** Studio, performers and each StashDB tag category, biggest effect first; their points add up to score - baseline. */
+  groups: ScoreGroup[];
   /** Factors on the scene the model has no history for, so they don't count. */
   unknown: { kind: ScoreFactorKind; name: string }[];
 }

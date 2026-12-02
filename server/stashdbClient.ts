@@ -560,6 +560,23 @@ export class StashDBClient {
   findPerformersByIds(ids: string[]): Promise<{ id: string; name: string }[]> {
     return this.findByIds("findPerformer", ids);
   }
+  /** Every tag with its aliases and category, 1000 per request (about 3 requests in all). */
+  async getTagCategories(): Promise<{ name: string; aliases: string[]; category: string | null }[]> {
+    const out: { name: string; aliases: string[]; category: string | null }[] = [];
+    for (let page = 1; ; page++) {
+      const data = await gql<{ queryTags: { count: number; tags: { name: string; aliases: string[] | null; category: { name: string } | null }[] } }>(
+        this.cfg.stashdbUrl,
+        this.cfg.stashdbApiKey,
+        `query ($input: TagQueryInput!) { queryTags(input: $input) { count tags { name aliases category { name } } } }`,
+        { input: { page, per_page: 1000 } },
+        true,
+      );
+      const { count, tags } = data.queryTags;
+      for (const t of tags) out.push({ name: t.name, aliases: t.aliases ?? [], category: t.category?.name ?? null });
+      if (tags.length === 0 || out.length >= count) return out;
+    }
+  }
+
   async findStudios(text: string): Promise<{ id: string; name: string }[]> {
     const data = await gql<{ queryStudios: { studios: { id: string; name: string }[] } }>(
       this.cfg.stashdbUrl,
