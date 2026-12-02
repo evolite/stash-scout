@@ -90,6 +90,21 @@ async function crawlOnce(
   return true;
 }
 
+/**
+ * Drops what is skipped or excluded now. A cursor outlives the statuses it was crawled with, so
+ * scenes added since are dropped too, from the in-memory Whisparr list.
+ */
+async function hiddenNow(
+  cfg: AppConfig,
+  clients: { whisparr: WhisparrClient },
+  opts: FilterOpts,
+): Promise<(list: Scene[]) => Scene[]> {
+  const added = opts.requireUnadded && isWhisparrConfigured(cfg) && clients.whisparr ? await clients.whisparr.sceneIndex().catch(() => null) : null;
+  const excluded = opts.excludeIds;
+  if (!excluded?.size && !added?.size) return (list) => list;
+  return (list) => list.filter((s) => !excluded?.has(s.id) && !added?.has(s.id));
+}
+
 export async function fetchFilteredPage(
   cfg: AppConfig,
   clients: { localStash: LocalStashClient; whisparr: WhisparrClient },
@@ -108,10 +123,7 @@ export async function fetchFilteredPage(
     cursors.set(cacheKey, entry);
     capMap(cursors, CURSOR_MAX_ENTRIES);
   }
-  // A cursor outlives the statuses it was crawled with: drop what has since been added, from memory.
-  const added = opts.requireUnadded && isWhisparrConfigured(cfg) && clients.whisparr ? await clients.whisparr.sceneIndex().catch(() => null) : null;
-  const unexcluded = (list: Scene[]) =>
-    opts.excludeIds?.size || added?.size ? list.filter((s) => !opts.excludeIds?.has(s.id) && !added?.has(s.id)) : list;
+  const unexcluded = await hiddenNow(cfg, clients, opts);
   const visible = () => unexcluded(entry!.visible);
 
   if (entry.ranked && rank) return rankedPage(unexcluded(entry.ranked), skip, perPage);
