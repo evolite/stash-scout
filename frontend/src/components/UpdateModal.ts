@@ -38,7 +38,7 @@ export async function maybeShowUpdateModal(): Promise<void> {
 
   const later = document.createElement("button");
   later.type = "button";
-  later.className = "self-end bg-accent text-white rounded px-4 py-2 text-sm font-medium hover:brightness-110";
+  later.className = "self-end bg-accent text-on-accent rounded px-4 py-2 text-sm font-medium hover:brightness-110";
   later.textContent = "Later";
   later.addEventListener("click", () => {
     try {

@@ -479,7 +479,7 @@ export function renderSettingsView(): HTMLElement {
     const bottomNote = document.createElement("span");
     bottomNote.className = "text-xs text-muted";
     const saveBtn = document.createElement("button");
-    saveBtn.className = "bg-accent text-white rounded px-4 py-2 text-sm font-medium hover:brightness-110 shrink-0 max-sm:flex-1 transition disabled:opacity-40 disabled:cursor-default disabled:hover:brightness-100";
+    saveBtn.className = "bg-accent text-on-accent rounded px-4 py-2 text-sm font-medium hover:brightness-110 shrink-0 max-sm:flex-1 transition disabled:opacity-40 disabled:cursor-default disabled:hover:brightness-100";
     saveBtn.textContent = "Save changes";
     saveBtn.disabled = true;
     saveBar.appendChild(bottomNote);

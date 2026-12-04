@@ -32,7 +32,7 @@ export function renderOnboardingModal(onDismiss: () => void): HTMLElement {
 
   const dismiss = document.createElement("button");
   dismiss.type = "button";
-  dismiss.className = "self-end bg-accent text-white rounded px-4 py-2 text-sm font-medium hover:brightness-110";
+  dismiss.className = "self-end bg-accent text-on-accent rounded px-4 py-2 text-sm font-medium hover:brightness-110";
   dismiss.textContent = "Got it";
   dismiss.addEventListener("click", () => {
     overlay.remove();

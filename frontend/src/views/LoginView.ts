@@ -1,7 +1,7 @@
 import { api } from "../api.js";
 
 const INPUT = "bg-surface-2 border border-line rounded px-3 py-2 text-sm";
-const BTN = "bg-accent text-white rounded px-4 py-2.5 text-sm font-medium hover:brightness-110 transition";
+const BTN = "bg-accent text-on-accent rounded px-4 py-2.5 text-sm font-medium hover:brightness-110 transition";
 
 export function renderLoginView(mode: "off" | "local" | "oidc", onDone: () => void): HTMLElement {
   const wrap = document.createElement("div");

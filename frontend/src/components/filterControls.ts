@@ -3,7 +3,7 @@ import { iconClose } from "../icons.js";
 export const SIDEBAR_CLASS = "bg-surface rounded-xl p-4 flex flex-col gap-3.5";
 export const LABEL_CLASS = "flex flex-col gap-1 text-xs font-medium text-muted";
 export const PRIMARY_BTN =
-  "bg-accent text-white rounded-lg px-3 py-2 text-sm font-semibold hover:brightness-110 transition-[filter]";
+  "bg-accent text-on-accent rounded-lg px-3 py-2 text-sm font-semibold hover:brightness-110 transition-[filter]";
 export const GHOST_BTN =
   "bg-black/20 text-text rounded-lg px-3 py-2 text-sm font-medium hover:bg-black/30 transition-colors shrink-0 whitespace-nowrap";
 

@@ -1,5 +1,11 @@
 @import "tailwindcss";
 @config "../tailwind.config.js";
+@import "./brand/slashdir.css";
+
+/* slashdir fonts, self-hosted (SIL OFL, licences next to the files). */
+@font-face { font-family: Sora; font-weight: 400; font-style: normal; font-display: swap; src: url("/brand/fonts/sora-400.woff2") format("woff2"); }
+@font-face { font-family: Sora; font-weight: 600; font-style: normal; font-display: swap; src: url("/brand/fonts/sora-600.woff2") format("woff2"); }
+@font-face { font-family: "Martian Mono"; font-weight: 400; font-style: normal; font-display: swap; src: url("/brand/fonts/martian-mono-400.woff2") format("woff2"); }
 
 @layer base {
   * {
@@ -8,7 +14,7 @@
 
   body {
     @apply m-0 bg-bg text-text;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-family: var(--sd-font-sans);
   }
 
   a {
@@ -61,7 +67,7 @@ html.sfw .SceneCard-text {
     @apply bg-accent-dim text-accent border border-accent;
   }
   .SceneCard-badge.badge-in-library {
-    @apply bg-success text-white font-extrabold;
+    @apply bg-success text-on-accent font-extrabold;
   }
   .SceneCard-badge.badge-removed {
     @apply bg-surface-3 text-text-faint border border-line;

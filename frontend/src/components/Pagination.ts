@@ -1,6 +1,6 @@
 const BTN_BASE = "border-0 px-2.5 py-1.5 rounded min-w-[36px] disabled:opacity-50 disabled:cursor-default";
 const BTN_INACTIVE = BTN_BASE + " bg-secondary text-white hover:bg-surface-hover";
-const BTN_ACTIVE = BTN_BASE + " bg-accent text-white";
+const BTN_ACTIVE = BTN_BASE + " bg-accent text-on-accent";
 
 const WINDOW_SIZE = 5;
 
