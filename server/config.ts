@@ -22,6 +22,11 @@ export interface AppConfig {
   oidcClientId?: string;
   oidcClientSecret?: string;
   oidcAllowed?: string;
+  /** Shown in the navbar, login page and browser tab; empty = "Stash Scout". */
+  brandName?: string;
+  /** Uploaded images as data: URLs (validated in branding.ts). */
+  brandLogo?: string;
+  brandFavicon?: string;
 }
 
 export function isStashDBConfigured(cfg: AppConfig): boolean {

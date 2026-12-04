@@ -1,4 +1,5 @@
 import { api } from "../api.js";
+import { appName, customLogo } from "../branding.js";
 import { iconBookmark, iconBuilding, iconChart, iconFeed, iconFilm, iconMenu, iconPerson, iconUndo } from "../icons.js";
 import { restoreSkipped } from "../skipUndo.js";
 
@@ -352,10 +353,10 @@ function renderUndoSkip(rerender: () => void): HTMLElement {
 function renderBrand(textClass = ""): HTMLElement {
   const brand = document.createElement("div");
   brand.className = "flex items-center gap-2 font-bold text-text";
-  brand.appendChild(renderLogoMark());
+  brand.appendChild(customLogo("h-[22px] w-auto max-w-32 object-contain") ?? renderLogoMark());
   const brandText = document.createElement("span");
   brandText.className = textClass;
-  brandText.textContent = "Stash Scout";
+  brandText.textContent = appName();
   brand.appendChild(brandText);
   return brand;
 }

@@ -27,6 +27,9 @@ interface StoredSettings {
   oidcClientId?: string;
   oidcClientSecret?: string;
   oidcAllowed?: string;
+  brandName?: string;
+  brandLogo?: string;
+  brandFavicon?: string;
 }
 
 function readSettings(): StoredSettings | null {
@@ -63,6 +66,9 @@ async function persist(cfg: AppConfig): Promise<void> {
     oidcIssuer: cfg.oidcIssuer,
     oidcClientId: cfg.oidcClientId,
     oidcAllowed: cfg.oidcAllowed,
+    brandName: cfg.brandName,
+    brandLogo: cfg.brandLogo,
+    brandFavicon: cfg.brandFavicon,
   };
   if (cfg.stashdbApiKey) toStore.stashdbApiKey = await encrypt(cfg.stashdbApiKey);
   if (cfg.localStashApiKey) toStore.localStashApiKey = await encrypt(cfg.localStashApiKey);
@@ -111,6 +117,9 @@ export async function loadInitialConfig(): Promise<AppConfig> {
     oidcClientId: s.oidcClientId ?? envFallback("OIDC_CLIENT_ID"),
     oidcClientSecret: await readSecret("oidcClientSecret", s.oidcClientSecret, envFallback("OIDC_CLIENT_SECRET")),
     oidcAllowed: s.oidcAllowed ?? envFallback("OIDC_ALLOWED"),
+    brandName: s.brandName ?? envFallback("BRAND_NAME"),
+    brandLogo: s.brandLogo,
+    brandFavicon: s.brandFavicon,
   };
 
   let migrated = false;

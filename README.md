@@ -43,6 +43,10 @@ Off by default. In Settings > Authentication pick **Username & password** or **O
 
 Locked out? Run once with `-e AUTH_MODE_FORCE=off`, fix the settings, then remove it.
 
+## Branding (optional)
+
+Settings > Branding sets your own name, logo and browser-tab icon (SVG, PNG, WebP, JPEG, GIF or ICO, up to 256 KB). They show in the navbar, on the login page and in the tab. `-e BRAND_NAME=...` sets the name until one is saved in Settings.
+
 ## Under the hood
 
 TypeScript, Vite and Tailwind on the front, a small Express server, SQLite for storage.

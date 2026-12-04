@@ -1,3 +1,4 @@
+import { appName } from "../branding.js";
 import { api } from "../api.js";
 
 const DISMISSED_KEY = "dismissedUpdate";
@@ -28,7 +29,7 @@ export async function maybeShowUpdateModal(): Promise<void> {
   title.textContent = "Update available";
   const body = document.createElement("p");
   body.className = "text-sm text-muted m-0";
-  body.textContent = `Stash Scout ${latest} is out — you're running ${info.current}. Pull the new image and restart the container to update.`;
+  body.textContent = `${appName()} ${latest} is out — you're running ${info.current}. Pull the new image and restart the container to update.`;
   const notes = document.createElement("a");
   notes.href = info.url;
   notes.target = "_blank";

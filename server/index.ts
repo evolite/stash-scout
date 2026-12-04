@@ -20,6 +20,7 @@ import { statsRouter } from "./routes/stats.js";
 import { versionRouter } from "./routes/version.js";
 import { authRouter } from "./routes/auth.js";
 import { requireAuth } from "./auth.js";
+import { publicBrandingRouter, brandingSettingsRouter, brandName, renderIndexHtml } from "./branding.js";
 import { startAutoAdd } from "./autoAdd.js";
 import { healthRouter } from "./health.js";
 import { migrateLegacySkips } from "./skips.js";
@@ -46,6 +47,7 @@ app.set("trust proxy", 1);
 app.use(compression());
 app.use(express.json({ limit: "5mb" }));
 
+app.use(publicBrandingRouter(cfg));
 app.use("/api", authRouter(cfg));
 app.use("/api", requireAuth(cfg));
 app.use("/api", scenesRouter(stashdb, cfg, localStash, whisparr, scorer));
@@ -57,6 +59,7 @@ app.use("/api", ignoredScenesRouter(cfg, whisparr, () => scorer.modelId()));
 app.use("/api", globalExcludeTagsRouter(cfg, { whisparr, stashdb }));
 app.use("/api", settingsRouter(cfg, localStash, whisparr, scorer, { stashdb, localStash, whisparr, scorer }));
 app.use("/api", statsRouter(cfg, whisparr));
+app.use("/api", brandingSettingsRouter(cfg));
 
 const { version } = JSON.parse(readFileSync(path.join(process.cwd(), "package.json"), "utf8")) as { version: string };
 app.use(healthRouter(version, db));
@@ -74,12 +77,14 @@ app.use(
   }),
 );
 const pageLimiter = rateLimit({ windowMs: 60_000, limit: 300 });
-app.get("/{*splat}", pageLimiter, (_req, res) =>
-  res.set("Cache-Control", "no-cache").sendFile(path.join(frontendDist, "index.html")),
-);
+app.get("/{*splat}", pageLimiter, (_req, res) => {
+  const html = renderIndexHtml(cfg, path.join(frontendDist, "index.html"));
+  if (html === null) return res.status(404).send("Frontend not built");
+  res.set("Cache-Control", "no-cache").type("html").send(html);
+});
 
 const server = app.listen(cfg.port, "0.0.0.0", () => {
-  console.log(`Stash Scout ${version} listening on http://0.0.0.0:${cfg.port}`);
+  console.log(`${brandName(cfg)} ${version} listening on http://0.0.0.0:${cfg.port}`);
   if (cfg.authMode === "off") console.warn("Authentication is off: anyone who can reach this port has full access. Enable it in Settings > Authentication.");
 });
 startAutoAdd(cfg, { stashdb, localStash, whisparr, scorer });

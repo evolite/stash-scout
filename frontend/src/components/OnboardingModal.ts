@@ -1,3 +1,4 @@
+import { appName } from "../branding.js";
 export function renderOnboardingModal(onDismiss: () => void): HTMLElement {
   const overlay = document.createElement("div");
   overlay.className = "fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6";
@@ -8,7 +9,7 @@ export function renderOnboardingModal(onDismiss: () => void): HTMLElement {
 
   const title = document.createElement("h2");
   title.className = "text-base font-semibold";
-  title.textContent = "Welcome to Stash Scout";
+  title.textContent = `Welcome to ${appName()}`;
   card.appendChild(title);
 
   const intro = document.createElement("p");

@@ -45,6 +45,13 @@ export interface AutoAddPreview {
 
 export type { Scene, SceneStatus, GlobalExcludeTag, StatsSummary, PerformerDetails, PerformerResult, StudioDetails, SavedPerformerSearch };
 
+export interface Branding {
+  name: string;
+  customName: boolean;
+  logoUrl: string | null;
+  faviconUrl: string | null;
+}
+
 export interface VersionInfo {
   current: string;
   latest: string | null;
@@ -332,6 +339,10 @@ export const api = {
   whisparrOptions: () =>
     req<{ rootFolders: { id: number; path: string }[]; qualityProfiles: { id: number; name: string }[] }>(`/api/whisparr/options`),
   stats: () => cachedGet<StatsSummary>(`/api/stats`, 5_000),
+  branding: () => req<Branding>(`/api/branding`),
+  /** Leave a field out to keep it; null resets it to the default. */
+  updateBranding: (patch: { name?: string | null; logo?: string | null; favicon?: string | null }) =>
+    req<Branding>(`/api/settings/branding`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) }),
   version: (refresh = false) => req<VersionInfo>(`/api/version${refresh ? "?refresh=1" : ""}`),
   changelog: () => req<{ markdown: string }>(`/api/changelog`),
   listGlobalExcludeTags: () => cachedGet<GlobalExcludeTag[]>(`/api/global-exclude-tags`),

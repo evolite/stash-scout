@@ -1,4 +1,5 @@
 import { api } from "../api.js";
+import { appName, customLogo } from "../branding.js";
 
 const INPUT = "bg-surface-2 border border-line rounded px-3 py-2 text-sm";
 const BTN = "bg-accent text-on-accent rounded px-4 py-2.5 text-sm font-medium hover:brightness-110 transition";
@@ -10,7 +11,9 @@ export function renderLoginView(mode: "off" | "local" | "oidc", onDone: () => vo
   card.className = "bg-surface border border-line rounded-lg p-6 flex flex-col gap-3 w-full max-w-80";
   const title = document.createElement("h1");
   title.className = "m-0 text-lg font-bold";
-  title.textContent = "Stash Scout";
+  title.textContent = appName();
+  const logo = customLogo("h-12 w-auto max-w-full self-start object-contain");
+  if (logo) card.appendChild(logo);
   const err = document.createElement("p");
   err.className = "m-0 text-xs text-amber";
   card.appendChild(title);

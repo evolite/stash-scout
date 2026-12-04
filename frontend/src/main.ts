@@ -1,4 +1,5 @@
 import { api, setSessionActive } from "./api.js";
+import { loadBranding } from "./branding.js";
 import { renderLoginView } from "./views/LoginView.js";
 import { renderNavbar, setNavbarAuthMode, setSfwMode, type Tab } from "./components/Navbar.js";
 import { renderBrowseView } from "./views/BrowseView.js";
@@ -110,7 +111,7 @@ function setTab(tab: Tab) {
   render();
 }
 
-const auth = await api.authStatus();
+const [auth] = await Promise.all([api.authStatus(), loadBranding()]);
 setNavbarAuthMode(auth.mode);
 setSessionActive(auth.loggedIn);
 if (!auth.loggedIn) {

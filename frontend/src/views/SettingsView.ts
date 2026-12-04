@@ -1,4 +1,5 @@
 import { api } from "../api.js";
+import { renderBrandingPanel } from "../components/BrandingPanel.js";
 import {
   GENDERS,
   getShownGenders,
@@ -405,6 +406,9 @@ export function renderSettingsView(): HTMLElement {
       input.addEventListener("input", markDirty);
       input.addEventListener("change", markDirty);
     }));
+
+    // Added after the dirty-tracking above: Branding has its own Save button.
+    addPage("System", "branding", "Branding", renderBrandingPanel(), false);
 
     const gendersPanel = document.createElement("div");
     gendersPanel.className = "bg-surface border border-line rounded-lg p-4 sm:p-5 flex flex-col gap-3";

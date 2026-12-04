@@ -1,3 +1,4 @@
+import { appName } from "../branding.js";
 import { api, type VersionInfo } from "../api.js";
 
 function el(tag: string, className: string, text?: string): HTMLElement {
@@ -66,7 +67,7 @@ export function renderAboutPanel(): HTMLElement {
     check.setAttribute("disabled", "");
     try {
       const info = await api.version(force);
-      current.textContent = `Stash Scout v${info.current}`;
+      current.textContent = `${appName()} v${info.current}`;
       sub.textContent = versionLine(info);
       sub.className = `text-xs ${info.updateAvailable ? "text-amber" : "text-muted"}`;
       if (info.updateAvailable) {
@@ -77,7 +78,7 @@ export function renderAboutPanel(): HTMLElement {
         sub.appendChild(link);
       }
     } catch (err) {
-      current.textContent = "Stash Scout";
+      current.textContent = appName();
       sub.textContent = `Couldn't check: ${(err as Error).message}`;
     }
     check.removeAttribute("disabled");
