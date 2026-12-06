@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.29.0] - 2026-12-06
+
+### Features
+
+- Custom name, logo and favicon (Settings > Branding)
+- Themes: presets, accent colour and custom CSS (Settings > Theme)
+- Generic default favicon, and settings list lined up with the app name
+- Settings list tells group headings from pages
+- Best first is a switch like the navbar's, at the end of the heading row
+
 ## [0.28.0] - 2026-12-04
 
 ### Features
