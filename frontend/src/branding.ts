@@ -16,12 +16,16 @@ export function branding(): Branding {
   return current;
 }
 
+function defaultIcon(link: HTMLLinkElement): string {
+  if (link.rel === "apple-touch-icon") return "/apple-touch-icon.png";
+  return link.type === "image/svg+xml" ? "/favicon.svg" : "/favicon-32.png";
+}
+
 export function setBranding(next: Branding): void {
   current = next;
   document.title = next.name;
   for (const link of document.querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="apple-touch-icon"]')) {
-    if (next.faviconUrl) link.href = next.faviconUrl;
-    else link.href = link.rel === "apple-touch-icon" ? "/apple-touch-icon.png" : link.type === "image/svg+xml" ? "/favicon.svg" : "/favicon-32.png";
+    link.href = next.faviconUrl ?? defaultIcon(link);
   }
 }
 

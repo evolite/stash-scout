@@ -85,7 +85,7 @@ export function normalizeTheme(stored: unknown): Theme {
 /** Dark text on a light accent, white on a dark one (WCAG relative luminance). */
 function onAccent(hex: string): string {
   const [r, g, b] = [1, 3, 5].map((i) => {
-    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
   });
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.25 ? "#110F1A" : "#FFFFFF";
@@ -108,7 +108,8 @@ export function themeCss(t: Theme): string {
   const decls = Object.entries(themeVars(t)).map(([k, v]) => `  --sd-${k}: ${v};`);
   const root = decls.length ? `:root {\n${decls.join("\n")}\n}\n` : "";
   const custom = t.customCss.trim() ? `\n/* Custom CSS */\n${t.customCss}\n` : "";
-  return `/* Theme: ${t.preset}${t.accent ? `, accent ${t.accent}` : ""} */\n${root}${custom}`;
+  const accent = t.accent ? `, accent ${t.accent}` : "";
+  return `/* Theme: ${t.preset}${accent} */\n${root}${custom}`;
 }
 
 export function themeBackground(t: Theme): string {

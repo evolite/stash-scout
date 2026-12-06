@@ -157,7 +157,8 @@ export function renderIndexHtml(cfg: AppConfig, file: string, safe = false): str
   const info = brandingInfo(cfg);
   html = html.replace(/<title>[^<]*<\/title>/, () => `<title>${escapeHtml(info.name)}</title>`);
   if (info.faviconUrl) {
-    html = html.replace(/\s*<link rel="(?:icon|apple-touch-icon)"[^>]*>/g, "");
+    const builtInIcon = /^\s*<link rel="(?:icon|apple-touch-icon)"/;
+    html = html.split("\n").filter((line) => !builtInIcon.test(line)).join("\n");
     html = html.replace("</title>", `</title>\n    <link rel="icon" href="${info.faviconUrl}" />\n    <link rel="apple-touch-icon" href="${info.faviconUrl}" />`);
   }
   const head = [
