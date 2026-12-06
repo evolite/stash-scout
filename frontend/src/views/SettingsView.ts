@@ -111,7 +111,7 @@ function renderNav(nav: HTMLElement, pages: SettingsPage[], saveBar: HTMLElement
   picker.setAttribute("aria-label", "Settings page");
   picker.addEventListener("change", () => showPage(picker.value));
   const sideList = document.createElement("div");
-  sideList.className = "hidden md:flex flex-col gap-4";
+  sideList.className = "hidden md:flex flex-col gap-6";
   nav.append(picker, sideList);
   function showPage(id: string) {
     const target = pages.find((pg) => pg.id === id) ?? pages[0];
@@ -119,8 +119,11 @@ function renderNav(nav: HTMLElement, pages: SettingsPage[], saveBar: HTMLElement
     saveBar.hidden = !target.saves;
     for (const [bid, b] of navButtons) {
       const on = bid === target.id;
-      // Labels start where the navbar's app name does (22px logo + 8px gap), the logo hanging at the box's edge.
-      b.className = `text-left text-sm pl-[30px] pr-3 py-1.5 rounded transition-colors ${on ? "bg-surface-2 text-text font-medium" : "text-muted hover:text-text hover:bg-surface-2/60"}`;
+      // Labels start where the navbar's app name does (22px logo + 8px gap); the selected page gets an accent bar in that gutter.
+      b.className =
+        "relative text-left text-sm pl-[30px] pr-3 py-1.5 rounded transition-colors " +
+        "before:absolute before:left-3 before:top-2 before:bottom-2 before:w-[3px] before:rounded-full before:content-[''] " +
+        (on ? "bg-surface-2 text-text font-medium before:bg-accent" : "text-text/80 hover:text-text hover:bg-surface-2/60 before:bg-transparent");
       b.setAttribute("aria-current", on ? "page" : "false");
     }
     picker.value = target.id;
@@ -128,7 +131,10 @@ function renderNav(nav: HTMLElement, pages: SettingsPage[], saveBar: HTMLElement
   }
   for (const group of new Set(pages.map((pg) => pg.group))) {
     const heading = document.createElement("div");
-    heading.className = "text-[11px] uppercase tracking-wider text-text-faint pl-[30px] pr-3 pb-1";
+    // Headings sit out at the logo's edge, apart from the indented pages, so they don't read as one.
+    heading.className = "select-none text-[11px] font-semibold uppercase tracking-wider text-text-faint border-b border-line pb-1.5 mb-1.5";
+    heading.setAttribute("role", "heading");
+    heading.setAttribute("aria-level", "3");
     heading.textContent = group;
     const list = document.createElement("div");
     list.className = "flex flex-col gap-0.5";
