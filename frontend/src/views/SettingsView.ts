@@ -119,7 +119,8 @@ function renderNav(nav: HTMLElement, pages: SettingsPage[], saveBar: HTMLElement
     saveBar.hidden = !target.saves;
     for (const [bid, b] of navButtons) {
       const on = bid === target.id;
-      b.className = `text-left text-sm px-3 py-1.5 rounded transition-colors ${on ? "bg-surface-2 text-text font-medium" : "text-muted hover:text-text hover:bg-surface-2/60"}`;
+      // Labels start where the navbar's app name does (22px logo + 8px gap), the logo hanging at the box's edge.
+      b.className = `text-left text-sm pl-[30px] pr-3 py-1.5 rounded transition-colors ${on ? "bg-surface-2 text-text font-medium" : "text-muted hover:text-text hover:bg-surface-2/60"}`;
       b.setAttribute("aria-current", on ? "page" : "false");
     }
     picker.value = target.id;
@@ -127,7 +128,7 @@ function renderNav(nav: HTMLElement, pages: SettingsPage[], saveBar: HTMLElement
   }
   for (const group of new Set(pages.map((pg) => pg.group))) {
     const heading = document.createElement("div");
-    heading.className = "text-[11px] uppercase tracking-wider text-text-faint px-3 pb-1";
+    heading.className = "text-[11px] uppercase tracking-wider text-text-faint pl-[30px] pr-3 pb-1";
     heading.textContent = group;
     const list = document.createElement("div");
     list.className = "flex flex-col gap-0.5";

@@ -78,9 +78,10 @@ function iconGear(): SVGSVGElement {
 function renderLogoMark(): SVGSVGElement {
   const NS = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("width", "18");
-  svg.setAttribute("height", "18");
+  // A 22px slot like a custom logo's, padded so the glass itself stays ~18px; keeps the name's edge fixed.
+  svg.setAttribute("viewBox", "-2 -2 28 28");
+  svg.setAttribute("width", "22");
+  svg.setAttribute("height", "22");
   svg.setAttribute("fill", "none");
   svg.setAttribute("stroke", "currentColor");
   svg.setAttribute("stroke-width", "2");
@@ -355,7 +356,7 @@ function renderBrand(textClass = ""): HTMLElement {
   const brand = document.createElement("div");
   brand.className = "flex items-center gap-2 font-bold text-text";
   brand.dataset.ss = "brand";
-  brand.appendChild(customLogo("h-[22px] w-auto max-w-32 object-contain") ?? renderLogoMark());
+  brand.appendChild(customLogo("h-[22px] w-auto min-w-[22px] max-w-32 object-contain") ?? renderLogoMark());
   const brandText = document.createElement("span");
   brandText.className = textClass;
   brandText.textContent = appName();
