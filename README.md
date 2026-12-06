@@ -47,6 +47,10 @@ Locked out? Run once with `-e AUTH_MODE_FORCE=off`, fix the settings, then remov
 
 Settings > Branding sets your own name, logo and browser-tab icon (SVG, PNG, WebP, JPEG, GIF or ICO, up to 256 KB). They show in the navbar, on the login page and in the tab. `-e BRAND_NAME=...` sets the name until one is saved in Settings.
 
+## Themes (optional)
+
+Settings > Theme picks a color preset (Vesper, Classic, Midnight, OLED Black) and an accent, and takes custom CSS for everything else. Changes preview live and apply to everyone, the login page included. Themes are plain CSS, so they're easy to share: see [docs/theming.md](docs/theming.md) for the variables and hooks. If custom CSS breaks the page, open it with `?safe=1`.
+
 ## Under the hood
 
 TypeScript, Vite and Tailwind on the front, a small Express server, SQLite for storage.

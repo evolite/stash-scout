@@ -86,6 +86,7 @@ function render() {
   root.appendChild(renderNavbar(activeTab, setTab, render));
 
   const content = document.createElement("main");
+  content.dataset.ss = "content";
   content.className = "px-3 pt-4 pb-24 md:px-6 md:pt-8 lg:pb-8";
   root.appendChild(content);
 
@@ -109,6 +110,15 @@ function setTab(tab: Tab) {
     history.replaceState(null, "", "/");
   }
   render();
+}
+
+// The server puts the theme in the page head; the Vite dev server serves index.html as it is.
+if (import.meta.env.DEV && !new URLSearchParams(location.search).has("safe")) {
+  const link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.href = "/theme.css";
+  link.dataset.ssTheme = "";
+  document.head.appendChild(link);
 }
 
 const [auth] = await Promise.all([api.authStatus(), loadBranding()]);

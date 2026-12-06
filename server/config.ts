@@ -1,3 +1,5 @@
+import type { Theme } from "../shared/theme.js";
+
 export interface AppConfig {
   port: number;
   stashdbUrl: string;
@@ -27,6 +29,8 @@ export interface AppConfig {
   /** Uploaded images as data: URLs (validated in branding.ts). */
   brandLogo?: string;
   brandFavicon?: string;
+  /** Preset, accent and custom CSS, served as /theme.css (see shared/theme.ts). */
+  theme?: Theme;
 }
 
 export function isStashDBConfigured(cfg: AppConfig): boolean {

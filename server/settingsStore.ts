@@ -2,6 +2,7 @@ import { db } from "./db.js";
 import { encrypt, decrypt } from "./secretStore.js";
 import type { AppConfig } from "./config.js";
 import { hashPassword } from "./auth.js";
+import { normalizeTheme, type Theme } from "../shared/theme.js";
 
 interface StoredSettings {
   stashdbUrl?: string;
@@ -30,6 +31,7 @@ interface StoredSettings {
   brandName?: string;
   brandLogo?: string;
   brandFavicon?: string;
+  theme?: Theme;
 }
 
 function readSettings(): StoredSettings | null {
@@ -69,6 +71,7 @@ async function persist(cfg: AppConfig): Promise<void> {
     brandName: cfg.brandName,
     brandLogo: cfg.brandLogo,
     brandFavicon: cfg.brandFavicon,
+    theme: cfg.theme,
   };
   if (cfg.stashdbApiKey) toStore.stashdbApiKey = await encrypt(cfg.stashdbApiKey);
   if (cfg.localStashApiKey) toStore.localStashApiKey = await encrypt(cfg.localStashApiKey);
@@ -120,6 +123,7 @@ export async function loadInitialConfig(): Promise<AppConfig> {
     brandName: s.brandName ?? envFallback("BRAND_NAME"),
     brandLogo: s.brandLogo,
     brandFavicon: s.brandFavicon,
+    theme: normalizeTheme(s.theme),
   };
 
   let migrated = false;

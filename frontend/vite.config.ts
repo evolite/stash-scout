@@ -9,6 +9,9 @@ export default defineConfig(({ mode }) => ({
     host: "0.0.0.0",
     proxy: {
       "/api": "http://localhost:8787",
+      "/branding": "http://localhost:8787",
+      "/theme.css": "http://localhost:8787",
+      "/manifest.webmanifest": "http://localhost:8787",
     },
     allowedHosts: [".slashdir.net"],
   },

@@ -1,4 +1,5 @@
 import type { Scene, SceneStatus, GlobalExcludeTag, StatsSummary, PerformerDetails, PerformerResult, StudioDetails, SavedFilter as BaseSavedFilter, SavedPerformerSearch } from "../../shared/types.js";
+import type { Theme } from "../../shared/theme.js";
 import { hideParam } from "./genderPrefs.js";
 export interface PreferenceStatus {
   enabled: boolean;
@@ -340,6 +341,10 @@ export const api = {
     req<{ rootFolders: { id: number; path: string }[]; qualityProfiles: { id: number; name: string }[] }>(`/api/whisparr/options`),
   stats: () => cachedGet<StatsSummary>(`/api/stats`, 5_000),
   branding: () => req<Branding>(`/api/branding`),
+  theme: () => req<Theme>(`/api/settings/theme`),
+  /** Leave a field out to keep it; accent null goes back to the preset's. */
+  updateTheme: (patch: Partial<Theme>) =>
+    req<Theme>(`/api/settings/theme`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) }),
   /** Leave a field out to keep it; null resets it to the default. */
   updateBranding: (patch: { name?: string | null; logo?: string | null; favicon?: string | null }) =>
     req<Branding>(`/api/settings/branding`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) }),

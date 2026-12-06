@@ -276,6 +276,7 @@ function appendCorners(card: HTMLElement, s: Scene, status: SceneStatus | undefi
 
 export function renderSceneCard(s: Scene, status: SceneStatus | undefined, onStatusChange: () => void, onRemove: () => Restore | void): HTMLElement {
   const card = document.createElement("div");
+  card.dataset.ss = "scene-card";
   card.className = "group relative bg-surface rounded-lg shadow-card overflow-hidden flex flex-col transition-shadow duration-150 ease-out hover:shadow-[0_2px_4px_rgba(0,0,0,.4),0_8px_24px_rgba(0,0,0,.5)]";
 
   appendCorners(card, s, status);

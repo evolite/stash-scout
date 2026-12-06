@@ -77,8 +77,8 @@ app.use(
   }),
 );
 const pageLimiter = rateLimit({ windowMs: 60_000, limit: 300 });
-app.get("/{*splat}", pageLimiter, (_req, res) => {
-  const html = renderIndexHtml(cfg, path.join(frontendDist, "index.html"));
+app.get("/{*splat}", pageLimiter, (req, res) => {
+  const html = renderIndexHtml(cfg, path.join(frontendDist, "index.html"), req.query.safe === "1");
   if (html === null) return res.status(404).send("Frontend not built");
   res.set("Cache-Control", "no-cache").type("html").send(html);
 });

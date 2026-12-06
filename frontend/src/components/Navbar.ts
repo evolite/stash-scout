@@ -21,6 +21,7 @@ const TAB_INACTIVE = TAB_BASE + " text-muted hover:text-text hover:bg-surface-2/
 function renderTabs(tabs: { id: Tab; label: string }[], active: Tab, onSelect: (tab: Tab) => void): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "flex gap-1 h-full items-center";
+  wrap.dataset.ss = "tabs";
   for (const tab of tabs) {
     const el = document.createElement("button");
     el.type = "button";
@@ -353,6 +354,7 @@ function renderUndoSkip(rerender: () => void): HTMLElement {
 function renderBrand(textClass = ""): HTMLElement {
   const brand = document.createElement("div");
   brand.className = "flex items-center gap-2 font-bold text-text";
+  brand.dataset.ss = "brand";
   brand.appendChild(customLogo("h-[22px] w-auto max-w-32 object-contain") ?? renderLogoMark());
   const brandText = document.createElement("span");
   brandText.className = textClass;
@@ -364,6 +366,7 @@ function renderBrand(textClass = ""): HTMLElement {
 function renderDesktopNav(active: Tab, onSelect: (tab: Tab) => void, onLibraryToggle: () => void): HTMLElement {
   const nav = document.createElement("nav");
   nav.className = "hidden lg:flex items-center justify-between bg-navbar px-6 h-14";
+  nav.dataset.ss = "navbar";
 
   const left = document.createElement("div");
   left.className = "flex items-center gap-6 h-full";
@@ -391,6 +394,7 @@ let menuListener: AbortController | undefined;
 function renderMobileTopBar(active: Tab, onSelect: (tab: Tab) => void, onLibraryToggle: () => void): HTMLElement {
   const bar = document.createElement("div");
   bar.className = "lg:hidden sticky top-0 z-40 flex items-center justify-between bg-navbar pl-4 pr-2 h-12";
+  bar.dataset.ss = "mobile-navbar";
   bar.appendChild(renderBrand());
 
   const actions = document.createElement("div");
@@ -448,6 +452,7 @@ function renderMobileTopBar(active: Tab, onSelect: (tab: Tab) => void, onLibrary
 function renderBottomTabs(active: Tab, onSelect: (tab: Tab) => void): HTMLElement {
   const bar = document.createElement("nav");
   bar.className = "lg:hidden fixed bottom-0 inset-x-0 z-40 grid grid-cols-6 border-t border-line bg-navbar pb-[env(safe-area-inset-bottom)]";
+  bar.dataset.ss = "bottom-tabs";
   for (const tab of LEFT_TABS) {
     const btn = document.createElement("button");
     btn.type = "button";

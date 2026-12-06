@@ -8,6 +8,7 @@ export function renderLoginView(mode: "off" | "local" | "oidc", onDone: () => vo
   const wrap = document.createElement("div");
   wrap.className = "min-h-dvh flex items-center justify-center p-4";
   const card = document.createElement("form");
+  card.dataset.ss = "login";
   card.className = "bg-surface border border-line rounded-lg p-6 flex flex-col gap-3 w-full max-w-80";
   const title = document.createElement("h1");
   title.className = "m-0 text-lg font-bold";

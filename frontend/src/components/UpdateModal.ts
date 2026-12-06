@@ -22,6 +22,7 @@ export async function maybeShowUpdateModal(): Promise<void> {
   overlay.className = "fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6";
   const card = document.createElement("div");
   card.className = "bg-surface border border-line rounded-lg p-6 max-w-md flex flex-col gap-3";
+  card.dataset.ss = "modal";
   overlay.appendChild(card);
 
   const title = document.createElement("h2");

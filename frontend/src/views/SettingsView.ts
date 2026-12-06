@@ -1,5 +1,6 @@
 import { api } from "../api.js";
 import { renderBrandingPanel } from "../components/BrandingPanel.js";
+import { renderThemePanel } from "../components/ThemePanel.js";
 import {
   GENDERS,
   getShownGenders,
@@ -152,6 +153,7 @@ function renderNav(nav: HTMLElement, pages: SettingsPage[], saveBar: HTMLElement
 export function renderSettingsView(): HTMLElement {
   const container = document.createElement("div");
   container.className = "flex flex-col gap-4 md:flex-row md:gap-8 md:items-start";
+  container.dataset.ss = "settings";
   const loading = document.createElement("p");
   loading.className = "text-muted text-sm";
   loading.textContent = "Loading…";
@@ -409,6 +411,7 @@ export function renderSettingsView(): HTMLElement {
 
     // Added after the dirty-tracking above: Branding has its own Save button.
     addPage("System", "branding", "Branding", renderBrandingPanel(), false);
+    addPage("System", "theme", "Theme", renderThemePanel(), false);
 
     const gendersPanel = document.createElement("div");
     gendersPanel.className = "bg-surface border border-line rounded-lg p-4 sm:p-5 flex flex-col gap-3";
