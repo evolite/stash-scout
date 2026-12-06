@@ -2,6 +2,7 @@ import { api, type SavedFilter } from "../api.js";
 import { isInLibraryMode } from "../components/Navbar.js";
 import { iconRefresh } from "../icons.js";
 import { renderChip } from "../components/Chip.js";
+import { renderToggle } from "../components/Toggle.js";
 import { renderSceneSection } from "../components/SceneSection.js";
 import { getState } from "../viewState.js";
 
@@ -43,19 +44,12 @@ function renderRefreshButton(onClick: () => Promise<void>): HTMLElement {
  * Off by default, because that read-ahead is what makes a cold list slow.
  */
 function renderRankToggle(isOn: () => boolean, set: (on: boolean) => void): HTMLElement {
-  const wrap = document.createElement("span");
-  wrap.hidden = true;
-  const draw = () => {
-    const chip = renderChip("Best first", isOn(), () => {
-      set(!isOn());
-      draw();
-    });
-    chip.title = "Order the whole list by preference score, highest first";
-    chip.setAttribute("aria-pressed", String(isOn()));
-    wrap.replaceChildren(chip);
-  };
-  draw();
-  return wrap;
+  // A view option, not a filter: the same switch as the navbar's, pushed to the end of the heading row.
+  const toggle = renderToggle("Best first", isOn, set);
+  toggle.classList.add("ml-auto");
+  toggle.title = "Order the whole list by preference score, highest first";
+  toggle.hidden = true;
+  return toggle;
 }
 
 /** Wraps on desktop; on phones one row you swipe through, so a long list doesn't push the scenes down. */
@@ -150,7 +144,7 @@ export function renderSubscribedView(): HTMLElement {
       feedSection.reset();
     },
   );
-  feedHeadingRow.append(feedRank, renderRefreshButton(() => feedSection.refresh()));
+  feedHeadingRow.append(renderRefreshButton(() => feedSection.refresh()), feedRank);
   feedWrap.appendChild(feedSection.element);
 
   const divider = document.createElement("hr");
@@ -256,7 +250,7 @@ export function renderSubscribedView(): HTMLElement {
       trendingSection.reset();
     },
   );
-  trendingHeadingRow.append(chartRank, renderRefreshButton(() => trendingSection.refresh()));
+  trendingHeadingRow.append(renderRefreshButton(() => trendingSection.refresh()), chartRank);
   // Only offered while the scorer is on; Random has no order to improve.
   let scorerOn = false;
   const syncRankToggles = () => {
