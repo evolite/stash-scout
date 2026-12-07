@@ -220,7 +220,7 @@ export function renderSettingsView(): HTMLElement {
     stashS.body.appendChild(stashKey.row);
     addPage("Connections", "stash", "Local Stash", stashS.section, true);
 
-    const whisparrS = section("Whisparr", "Auto-downloads monitored scenes.");
+    const whisparrS = section("Whisparr", "Auto-downloads monitored scenes. Requires Whisparr v3 (Eros).");
     setStatusPill(whisparrS.pill, undefined);
     void test.then(
       (t) => {

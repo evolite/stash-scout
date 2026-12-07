@@ -22,7 +22,7 @@ export function renderOnboardingModal(onDismiss: () => void): HTMLElement {
   list.className = "text-sm text-muted list-disc pl-5 flex flex-col gap-1.5";
   for (const item of [
     "Add your StashDB API key here in Settings first — nothing else works without it.",
-    "Local Stash and Whisparr are optional: connect them to see what you already own and add what you don't, right from a scene card.",
+    "Local Stash and Whisparr v3 (Eros) are optional: connect them to see what you already own and add what you don't, right from a scene card.",
     "Use New subscription on the Subscriptions tab to follow a search; new matches show up in the Feed tab.",
     "Global Exclude Tags (in Settings) hides a tag everywhere at once, instead of adding it to every filter.",
   ]) {

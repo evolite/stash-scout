@@ -37,6 +37,8 @@ docker run -d --restart unless-stopped -p 8787:8787 \
 
 Open `http://localhost:8787` and hook up StashDB, Stash and Whisparr under **Settings**. No config files to edit.
 
+Whisparr must be **v3 (Eros)**. Whisparr v2 (the Sonarr-based one) isn't supported.
+
 ## Login (optional)
 
 Off by default. In Settings > Authentication pick **Username & password** or **OIDC (SSO)**. For OIDC, register `<your-url>/api/auth/oidc/callback` as the redirect URI and set "Allowed email / sub" to restrict who can sign in.
