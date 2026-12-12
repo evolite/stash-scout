@@ -111,9 +111,9 @@ const FETCH_TIMEOUT_MS = 15_000;
 
 /** StashDB's API rules ask every client to stay at or under 60 requests a minute. */
 const STASHDB_RPM_CEILING = 60;
-const requestedRpm = Number(process.env.STASHDB_MAX_RPM ?? 30);
+const requestedRpm = Number(process.env.STASHDB_MAX_RPM ?? STASHDB_RPM_CEILING);
 const MAX_REQUESTS_PER_MINUTE =
-  Number.isFinite(requestedRpm) && requestedRpm >= 1 ? Math.min(Math.floor(requestedRpm), STASHDB_RPM_CEILING) : 30;
+  Number.isFinite(requestedRpm) && requestedRpm >= 1 ? Math.min(Math.floor(requestedRpm), STASHDB_RPM_CEILING) : STASHDB_RPM_CEILING;
 
 /** StashDB's API rules require every client to identify itself in the User-Agent header. */
 function readVersion(): string {
