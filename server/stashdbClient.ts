@@ -1,4 +1,6 @@
 import { randomInt } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import type { AppConfig } from "./config.js";
 import type { Scene, PerformerDetails, StudioDetails, PerformerResult, PerformerAttributes } from "../shared/types.js";
 import { capMap } from "./cacheUtil.js";
@@ -107,7 +109,21 @@ const MAX_LOOKUP_IDS = 100;
 
 const FETCH_TIMEOUT_MS = 15_000;
 
-const MAX_REQUESTS_PER_MINUTE = Number(process.env.STASHDB_MAX_RPM ?? 30);
+/** StashDB's API rules ask every client to stay at or under 60 requests a minute. */
+const STASHDB_RPM_CEILING = 60;
+const requestedRpm = Number(process.env.STASHDB_MAX_RPM ?? 30);
+const MAX_REQUESTS_PER_MINUTE =
+  Number.isFinite(requestedRpm) && requestedRpm >= 1 ? Math.min(Math.floor(requestedRpm), STASHDB_RPM_CEILING) : 30;
+
+/** StashDB's API rules require every client to identify itself in the User-Agent header. */
+function readVersion(): string {
+  try {
+    return (JSON.parse(readFileSync(path.join(process.cwd(), "package.json"), "utf8")) as { version?: string }).version ?? "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+export const STASHDB_USER_AGENT = `stash-scout/${readVersion()} (+https://github.com/evolite/stash-scout)`;
 const requestTimestamps: number[] = [];
 let queue: Promise<void> = Promise.resolve();
 
@@ -160,7 +176,7 @@ async function gql<T>(
     await throttle();
     const res = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json", ApiKey: apiKey },
+      headers: { "Content-Type": "application/json", "User-Agent": STASHDB_USER_AGENT, ApiKey: apiKey },
       body: JSON.stringify({ query, variables }),
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
