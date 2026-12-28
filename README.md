@@ -62,4 +62,4 @@ TypeScript, Vite and Tailwind on the front, a small Express server, SQLite for s
 Code is AI-Generated, quality gated with Sonarqube and GHQL
 
 ## License 
-[MIT](https://opensource.org/license/MIT)
+[GPL-3.0](LICENSE)
