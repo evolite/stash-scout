@@ -1,6 +1,6 @@
 # Stash Scout
 
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/evolite/stash-scout/badge)](https://scorecard.dev/viewer/?uri=github.com/evolite/stash-scout)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/evolite/stash-scout/badge)](https://scorecard.dev/viewer/?uri=github.com/evolite/stash-scout) [![Quality gate](https://sonar.slashdir.net/api/project_badges/measure?project=stash-scout&metric=alert_status&token=sqb_a1f7c64a19ccc685c55e3b4c27c426f8b6d1784b)](https://sonar.slashdir.net/dashboard?id=stash-scout) [![Security rating](https://sonar.slashdir.net/api/project_badges/measure?project=stash-scout&metric=security_rating&token=sqb_a1f7c64a19ccc685c55e3b4c27c426f8b6d1784b)](https://sonar.slashdir.net/dashboard?id=stash-scout)
 
 A project for personal use as i often find myself browsing StashDB for content 
 
