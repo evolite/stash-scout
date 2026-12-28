@@ -1,5 +1,7 @@
 # Stash Scout
 
+[![CodeQL](https://github.com/evolite/stash-scout/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/evolite/stash-scout/security/code-scanning) [![Dependabot enabled](https://img.shields.io/badge/Dependabot-enabled-brightgreen?logo=dependabot)](https://github.com/evolite/stash-scout/network/updates) [![License](https://img.shields.io/github/license/evolite/stash-scout)](https://github.com/evolite/stash-scout/blob/main/LICENSE)
+
 A project for personal use as i often find myself browsing StashDB for content 
 
 My issue was that StashDB does not natively support excluding tags, or further filtering down searches beyond one tag. I also found myself constantly looking up the same tags etc, So this is an attempt to improve my own experience. It is Vibe coded, and i want to be upfront about that. 
