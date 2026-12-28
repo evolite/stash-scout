@@ -6,6 +6,7 @@ on:
       - "v*.*.*"
 
 env:
+  TRIVY_IMAGE: docker.io/aquasec/trivy:0.77.0@sha256:2549d88efbca87517ad102cbd43e741624b5ecd04cb86fa17798774f5a80844c
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
 
@@ -52,6 +53,18 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest
+
+      # Built for the runner's platform only, so nothing is pushed before it passes the scan.
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: scan:ci
+
+      - name: 'Trivy: no fixable HIGH or CRITICAL findings'
+        run: >
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD":/src -w /src $TRIVY_IMAGE
+          image --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 scan:ci
 
       - uses: docker/build-push-action@v7
         with:
