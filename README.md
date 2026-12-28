@@ -1,6 +1,6 @@
 # Stash Scout
 
-[![CodeQL](https://github.com/evolite/stash-scout/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/evolite/stash-scout/security/code-scanning) [![Dependabot enabled](https://img.shields.io/badge/Dependabot-enabled-brightgreen?logo=dependabot)](https://github.com/evolite/stash-scout/network/updates) [![License](https://img.shields.io/github/license/evolite/stash-scout)](https://github.com/evolite/stash-scout/blob/main/LICENSE)
+[![CodeQL](https://github.com/evolite/stash-scout/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/evolite/stash-scout/actions/workflows/github-code-scanning/codeql) [![Dependabot enabled](https://img.shields.io/badge/Dependabot-enabled-brightgreen?logo=dependabot)](https://github.com/evolite/stash-scout/security) [![License](https://img.shields.io/github/license/evolite/stash-scout)](https://github.com/evolite/stash-scout/blob/main/LICENSE)
 
 A project for personal use as i often find myself browsing StashDB for content 
 
