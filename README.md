@@ -10,7 +10,7 @@ I also wanted to be able to filter away tags like VR and things that don’t mat
 
 Should also be respectful of the StashDB API limits :)
 
-Also have a small plugin which integrates some parts with Stash (Links to stash-scout form performer / studio) (“Scout-Plugin” from my index. https://codeberg.org/surging9143/pages/src/branch/main/index.yml)
+Also have a small plugin which integrates some parts with Stash (Links to stash-scout form performer / studio) (“[Scout-Plugin](https://github.com/evolite/scout-plugin)” from my plugin source `https://surging9143.codeberg.page/index.yml`)
 
 Grew out of the StashSeer userscript.
 
